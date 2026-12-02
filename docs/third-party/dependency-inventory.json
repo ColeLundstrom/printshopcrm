@@ -1,5 +1,5 @@
 {
-  "reviewed_at": "2026-11-10",
+  "reviewed_at": "2026-12-01",
   "source_commit": "7b3d654ada5f94e224269c11701424612425ba62",
   "scope": "Locked npm dependency metadata and full license-notice packaging; not legal clearance, ownership verification, non-npm asset provenance, or a security audit.",
   "entries": [
@@ -75,24 +75,24 @@
     {
       "path": "node_modules/body-parser",
       "name": "body-parser",
-      "version": "2.3.0",
+      "version": "2.4.0",
       "declared_license": "MIT",
       "reviewed_license": "MIT",
       "license_files": [
         "LICENSE"
       ],
-      "integrity": "sha512-2cGmJupaNgg+QUwVLAucDuWuoMZ6EX9iHDRswZ5lsNYEmwPaRknMPCLZz07yTzVq/83p4o/wzbDZbBrTvGGTIw=="
+      "integrity": "sha512-Ifk1KcLrxaGt1occQagQNFNNOqRt1LFuehEnHHzB8Z6cRgIxRU1TBaiIsUiCdA+gy5PL7Y1IX31DNKkRmxtXjQ=="
     },
     {
       "path": "node_modules/body-parser/node_modules/content-type",
       "name": "content-type",
-      "version": "2.0.0",
+      "version": "2.1.0",
       "declared_license": "MIT",
       "reviewed_license": "MIT",
       "license_files": [
         "LICENSE"
       ],
-      "integrity": "sha512-j/O/d7GcZCyNl7/hwZAb606rzqkyvaDctLmckbxLzHvFBzTJHuGEdodATcP3yIRoDrLHkIATJuvzbFlp/ki2cQ=="
+      "integrity": "sha512-mj7UPXE0jaqaOsukNZRUEfEi2AcL7C/vwmwcHV0O97eO1E1pxBZuyjlZrx5seTaNBg1U6+o35wpa35Qfcc+7ag=="
     },
     {
       "path": "node_modules/busboy",
@@ -680,13 +680,13 @@
     {
       "path": "node_modules/multer",
       "name": "multer",
-      "version": "2.4.0",
+      "version": "2.5.0",
       "declared_license": "MIT",
       "reviewed_license": "MIT",
       "license_files": [
         "LICENSE"
       ],
-      "integrity": "sha512-7dqa0ZcFfzbefdTuIkzOSMvZWC0J7FLqBOjJUZvDCXShIURWKxAyTT1wHhnE5q19c7jOJf43IYYKjBmZVZmvhg=="
+      "integrity": "sha512-BsqOzYGVq49JcW2IzoSAxeKYRevb+dGGPPWleOR8Lrlk4igwxu1/9pwSXlByhCb7MVZDrNJFC0IBP5/O5nLYRw=="
     },
     {
       "path": "node_modules/multer/node_modules/media-typer",
@@ -746,13 +746,13 @@
     {
       "path": "node_modules/nodemailer",
       "name": "nodemailer",
-      "version": "10.0.9",
+      "version": "10.6.2",
       "declared_license": "MIT-0",
       "reviewed_license": "MIT-0",
       "license_files": [
         "LICENSE"
       ],
-      "integrity": "sha512-BF0qcyplCwp+jMk6HCjFykBz/YhhZSsxrARhOldLwFWH+8kGjQsd2WIMIZhqEuyXRoGFi0ONbDeWDMDoL8MhLw=="
+      "integrity": "sha512-YZFYjE+wUnu1/lCmB/maoHrU2S1WEsHX+1+91CBX4YCEuvr+Gh/ZJ0GWlaaUJ0iMfzKwYEBXfOK4YO5QLEbRMw=="
     },
     {
       "path": "node_modules/object-inspect",
@@ -900,13 +900,13 @@
     {
       "path": "node_modules/qs",
       "name": "qs",
-      "version": "6.16.0",
+      "version": "6.17.1",
       "declared_license": "BSD-3-Clause",
       "reviewed_license": "BSD-3-Clause",
       "license_files": [
         "LICENSE.md"
       ],
-      "integrity": "sha512-h6fhOIaRrID2CbEY2fqs+7t+UXZo+MLAnU5gRIq85uFtdiUPCdsApMlHhXogKVM4HM2DVbIjGNTTYH2OcmP1vA=="
+      "integrity": "sha512-jd3COkaKVgGUW+ZHyEHCG9bH7RoaaiWuMgzsIBjUMVjLAaWGWpoUAVwljVvBHxRu/2qEHnadLGZrkutYUBPQJA=="
     },
     {
       "path": "node_modules/range-parser",
@@ -1208,13 +1208,13 @@
     {
       "path": "node_modules/ws",
       "name": "ws",
-      "version": "8.21.3",
+      "version": "8.23.1",
       "declared_license": "MIT",
       "reviewed_license": "MIT",
       "license_files": [
         "LICENSE"
       ],
-      "integrity": "sha512-201TZ/kPWxoPr/OKWjquZR1SWKXcvxdH+e1xrx89b3YbmzLMFCLfnaG1HFIgWzJOEWZ7MvpK++odZufgYR50Rw=="
+      "integrity": "sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA=="
     },
     {
       "path": "node_modules/xml-naming",
@@ -1261,6 +1261,6 @@
       "integrity": "sha512-o50j0JeToy/4K6OZcaQmW6lyXXKhq7csREXcDwk2omFPJEwUNOVtJKvmDr9EI1fAJZUyZcRF7kxGBWmRXudrCQ=="
     }
   ],
-  "packaging_verified_commit": "eb8c16c18a41ce51cdcd65a6d1a8abec75c04b88",
-  "lockfile_sha256": "47dd84a44090d230fc7126df0d4c7b93059ebbc382844f4b7571a3a1eb716350"
+  "packaging_verified_commit": "eadada504afea337a311b61bf3eddb9134656ea1",
+  "lockfile_sha256": "af3e512187ded0e7577e8399c23c6a514b368ad024695f0e02a0c3622760162d"
 }

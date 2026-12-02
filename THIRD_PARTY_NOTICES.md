@@ -1,6 +1,6 @@
 # Third-party npm notices
 
-Reviewed 2026-11-10 against the locked npm dependencies. This file preserves the
+Reviewed 2026-12-01 against the locked npm dependencies. This file preserves the
 full packaged license texts for 113 dependency entries and the source-attributed
 supplemental notices for 1 dependency entries, covering all 114 lockfile
 entries. Duplicate package versions installed at different paths retain their
@@ -198,7 +198,7 @@ SOFTWARE.
 <!-- END NOTICE: node_modules/append-field -->
 
 <!-- BEGIN NOTICE: node_modules/body-parser -->
-## body-parser 2.3.0
+## body-parser 2.4.0
 
 Declared/reviewed license: MIT
 
@@ -232,7 +232,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 <!-- END NOTICE: node_modules/body-parser -->
 
 <!-- BEGIN NOTICE: node_modules/body-parser/node_modules/content-type -->
-## content-type 2.0.0
+## content-type 2.1.0
 
 Declared/reviewed license: MIT
 
@@ -1878,7 +1878,7 @@ SOFTWARE.
 <!-- END NOTICE: node_modules/ms -->
 
 <!-- BEGIN NOTICE: node_modules/multer -->
-## multer 2.4.0
+## multer 2.5.0
 
 Declared/reviewed license: MIT
 
@@ -2076,7 +2076,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 <!-- END NOTICE: node_modules/negotiator -->
 
 <!-- BEGIN NOTICE: node_modules/nodemailer -->
-## nodemailer 10.0.9
+## nodemailer 10.6.2
 
 Declared/reviewed license: MIT-0
 
@@ -2459,7 +2459,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 <!-- END NOTICE: node_modules/qrcode -->
 
 <!-- BEGIN NOTICE: node_modules/qs -->
-## qs 6.16.0
+## qs 6.17.1
 
 Declared/reviewed license: BSD-3-Clause
 
@@ -3307,7 +3307,7 @@ IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 <!-- END NOTICE: node_modules/wrappy -->
 
 <!-- BEGIN NOTICE: node_modules/ws -->
-## ws 8.21.3
+## ws 8.23.1
 
 Declared/reviewed license: MIT
 

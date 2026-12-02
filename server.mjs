@@ -10893,8 +10893,24 @@ app.use('/api', (req, res) => res.status(404).json({
   docs: '/docs-api.html',
 }))
 
+/**
+ * robots.txt is a real file, not the app shell.
+ *
+ * It fell through to the catch-all below, so a crawler asking for /robots.txt got 21 kB of HTML
+ * with a 200, which every parser treats as "no rules". Pro is an app behind a login with nothing
+ * to index; lite has a landing page at "/" that wants to be found, and nothing else.
+ */
+app.get('/robots.txt', (_req, res) => res.set('Cache-Control', 'public, max-age=3600').type('text/plain')
+  .send(hasLanding() ? 'User-agent: *\nAllow: /$\nDisallow: /\n' : 'User-agent: *\nDisallow: /\n'))
+
 app.get('/{*any}', (req, res) => {
   if (req.path.startsWith('/api/')) return res.status(404).json({ error: 'Unknown endpoint', code: 'unknown_endpoint' })
+  // A path that names a file (/.env, /backup.sql, /package.json) or a dot-directory (/.git/HEAD)
+  // is not a screen. express.static has already declined it, so it does not exist: say 404
+  // rather than the shell with a 200, which reads to a scanner as "found" and to a monitor as "up".
+  if (/(^|\/)\.[^/]/.test(req.path) || /\.[a-z0-9]{1,8}$/i.test(req.path)) {
+    return res.status(404).type('text/plain').send('Not found')
+  }
   // Anonymous visitor to the lite root → the sales page. req.tenant is set by the auth gate above.
   if (req.path === '/' && !req.tenant && hasLanding()) {
     return res.set('Cache-Control', 'no-cache').type('html').send(landingHtml())
