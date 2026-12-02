@@ -148,6 +148,8 @@
       $('notice').style.display = 'none'
       document.querySelector('[name=password]').setAttribute('autocomplete', isSignup || isReset ? 'new-password' : 'current-password')
       if (!isReset) history.replaceState(null, '', (isSignup ? '/signup' : '/login') + JOB_RETURN_HASH)
+      // The tab title follows the card: /signup used to sit in a tab labelled "Sign in".
+      document.title = String(document.title || '').replace(/^[^·]+·/, (isSignup ? 'Create your shop' : isReset ? 'Reset password' : 'Sign in') + ' ·')
     }
     /**
      * A proxy 502 during a restart is HTML, not JSON, and this page called r.json() straight.
