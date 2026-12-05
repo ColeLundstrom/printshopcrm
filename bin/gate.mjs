@@ -11505,9 +11505,13 @@ await t('the chrome refresh asks for badges, not for six list endpoints', async 
   }
   // Six counts, not six materialised lists — that is the entire point of the endpoint.
   assert.ok(!/\ball\(/.test(route), 'the badge endpoint must count, never materialise rows')
+  const helper = server.slice(server.indexOf('const activeArtAttentionCount'), j)
+  assert.match(route, /art_pending:\s*activeArtAttentionCount\(\)/, 'art attention must use its shared count')
+  assert.match(helper, /SELECT COUNT\(\*\) AS n FROM art_versions/, 'the shared art count must stay a bounded SQL count')
+  assert.ok(!/\ball\(/.test(helper), 'the shared art count must not materialise proof rows')
   // Seven counts for six numbers: `followups` is two populations (stale quotes + overdue
   // invoices), which is exactly what the client used to add together.
-  assert.equal((route.match(/COUNT\(\*\)/g) || []).length, 7, 'six numbers, seven counts')
+  assert.equal((route.match(/COUNT\(\*\)/g) || []).length + (helper.match(/COUNT\(\*\)/g) || []).length, 7, 'six numbers, seven counts')
 
   // A burst of board events must not stack a round trip each.
   assert.match(app, /function refreshChrome\(\)\s*\{\s*if \(chromeTimer\) return/,

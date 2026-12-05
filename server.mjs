@@ -2353,23 +2353,26 @@ async function stripeWebhook(req, res) {
  * seconds, and took RSS from 155 MB to 486 MB on a 512 MB machine.
  *
  * As six COUNT(*)s the same numbers cost 36 ms and about a hundred bytes. Each count below is
- * deliberately written to be the exact population the old client-side derivation produced, joins
- * included, so the badge does not change meaning: art_versions INNER JOINs jobs (an estimate-only
- * mockup has no job and was never counted), and unread only counts messages whose contact still
- * exists (the Inbox list is built FROM contacts).
+ * deliberately written to match the old client-side derivation, joins included: art_versions
+ * INNER JOINs jobs (an estimate-only mockup has no job and was never counted), and unread only
+ * counts messages whose contact still exists (the Inbox list is built FROM contacts). Art is
+ * intentionally narrower now: completed and inactive jobs retain their proofs in history, but
+ * cannot keep an urgent sidebar badge lit after the work is closed.
  *
  * `open_invoices` is the one number that gets MORE correct: it came from /api/dashboard's
  * `outstanding_invoices`, which carries LIMIT 8. The sidebar only renders a dot, so nothing visible
  * changes — but the value is now the truth rather than a page size.
  */
+const activeArtAttentionCount = () => get(`SELECT COUNT(*) AS n FROM art_versions a JOIN jobs j ON j.id=a.job_id
+  WHERE j.status='active' AND j.stage!='complete' AND a.status IN ('sent','rejected')
+    AND a.id=(SELECT newest.id FROM art_versions newest WHERE newest.job_id=a.job_id ORDER BY newest.version DESC,newest.id DESC LIMIT 1)`).n
 app.get('/api/chrome/badges', wrap((_req, res) => {
   const today = todayIso()
   const n = (sql, ...p) => get(sql, ...p).c
   res.json({
     active_jobs: n(`SELECT COUNT(*) AS c FROM jobs WHERE status = 'active'`),
     open_invoices: n(`SELECT COUNT(*) AS c FROM invoices WHERE status NOT IN ('paid','void')`),
-    art_pending: n(`SELECT COUNT(*) AS c FROM art_versions a JOIN jobs j ON j.id = a.job_id
-      WHERE a.status IN ('sent','rejected') AND a.id=(SELECT newest.id FROM art_versions newest WHERE newest.job_id=a.job_id ORDER BY newest.version DESC,newest.id DESC LIMIT 1)`),
+    art_pending: activeArtAttentionCount(),
     followups: n(`SELECT COUNT(*) AS c FROM estimates WHERE status = 'sent'`)
       + n(`SELECT COUNT(*) AS c FROM invoices WHERE status NOT IN ('paid','void') AND due_date < ?`, today),
     automations: n(`SELECT COUNT(*) AS c FROM automations WHERE enabled = 1`),
@@ -2545,14 +2548,22 @@ app.get('/api/today', wrap((req, res) => {
       title: `Collect ${money(bal)} from ${i.cn || 'customer'}`, sub: `${i.invoice_number} · overdue since ${sayDate(i.due_date)}`,
       href: `#/invoices/${i.id}`, amount: bal })
   }
-  // Proofs waiting on the customer — these block production and silently eat the schedule.
-  for (const j of all(`SELECT j.*, c.name AS cn,
-        (SELECT CASE WHEN a.status='sent' THEN a.sent_at END FROM art_versions a WHERE a.job_id=j.id ORDER BY version DESC,id DESC LIMIT 1) AS proof_sent
+  // Only the newest proof can need action. A rejected proof needs a revision, not a customer
+  // chase; an approved proof is done even if the job was left in Art Approval. Closed jobs
+  // keep their proof history but leave the urgent queue. Shipping is still active work.
+  for (const j of all(`SELECT j.*, c.name AS cn, a.status AS proof_status, a.sent_at AS proof_sent
       FROM jobs j LEFT JOIN contacts c ON c.id=j.contact_id
-      WHERE j.status='active' AND j.stage='art_approval' ORDER BY j.due_date LIMIT 6`)) {
-    const waited = ageInDays(j.proof_sent)
-    add({ kind: 'approval', icon: '🎨', priority: 78 + Math.min(15, (waited || 0) * 2),
-      title: `Chase proof approval — ${j.cn || j.title}`, sub: `${j.job_number}${waited != null ? ` · waiting ${waited}d` : ''}`, href: `#/jobs/${j.id}` })
+      LEFT JOIN art_versions a ON a.id=(SELECT newest.id FROM art_versions newest WHERE newest.job_id=j.id ORDER BY newest.version DESC,newest.id DESC LIMIT 1)
+      WHERE j.status='active' AND j.stage!='complete'
+        AND (a.status IN ('sent','rejected') OR (j.stage='art_approval' AND (a.status='draft' OR a.id IS NULL)))
+      ORDER BY j.due_date LIMIT 6`)) {
+    const waited = j.proof_status === 'sent' ? ageInDays(j.proof_sent) : null
+    const title = j.proof_status === 'rejected' ? `Revise artwork — ${j.cn || j.title}`
+      : j.proof_status === 'sent' ? `Chase proof approval — ${j.cn || j.title}`
+        : j.proof_status === 'draft' ? `Send proof — ${j.cn || j.title}`
+          : `Add artwork for approval — ${j.cn || j.title}`
+    add({ kind: 'approval', icon: '🎨', priority: j.proof_status === 'rejected' ? 86 : 78 + Math.min(15, (waited || 0) * 2),
+      title, sub: `${j.job_number}${waited != null ? ` · waiting ${waited}d` : ''}`, href: `#/jobs/${j.id}` })
   }
   // Deadlines that already slipped (proof-gated projection past the promised date).
   for (const j of all(`SELECT j.* FROM jobs j WHERE j.status='active' AND j.approval_gated=1 AND j.art_approved_at IS NULL
@@ -2616,7 +2627,7 @@ app.get('/api/today', wrap((req, res) => {
     pulse: {
       money_at_risk: overdue,
       jobs_at_risk: actions.filter((a) => a.kind === 'risk').length,
-      approvals: get("SELECT COUNT(*) AS n FROM jobs WHERE status='active' AND stage='art_approval'").n,
+      approvals: activeArtAttentionCount(),
       due_week: get(`SELECT COUNT(*) AS n FROM jobs WHERE status='active' AND due_date >= ? AND due_date <= date(?, '+7 day') AND stage NOT IN ('complete','shipping')`, today, today).n,
       overdue_jobs: get("SELECT COUNT(*) AS n FROM jobs WHERE status='active' AND due_date < ? AND stage NOT IN ('complete','shipping')", today).n,
     },
@@ -4713,7 +4724,7 @@ app.delete('/api/jobs/:id', requireRole('manager'), wrap((req, res) => {
 /* ================= ART / PREPRESS ================= */
 
 app.get('/api/art', wrap((_req, res) => {
-  res.json(all(`SELECT a.*, j.job_number, j.title AS job_title, j.due_date, c.name AS contact_name
+  res.json(all(`SELECT a.*, j.job_number, j.title AS job_title, j.due_date, j.status AS job_status, j.stage AS job_stage, c.name AS contact_name
     FROM art_versions a JOIN jobs j ON j.id = a.job_id LEFT JOIN contacts c ON c.id = j.contact_id
     WHERE a.id=(SELECT newest.id FROM art_versions newest WHERE newest.job_id=a.job_id ORDER BY newest.version DESC,newest.id DESC LIMIT 1)
     ORDER BY a.created_at DESC, a.id DESC`).map((a) => ({ ...a, url: artUrl(a), share_url: shareUrl('art', a.id, a.share_key) })))
@@ -5199,7 +5210,8 @@ app.get('/api/followups', wrap((_req, res) => {
   // Proofs sitting with the customer — these block production, so they cost days.
   const proofs = all(`SELECT a.*, j.job_number, j.title AS job_title, j.due_date, c.name AS contact_name, c.email
     FROM art_versions a JOIN jobs j ON j.id = a.job_id LEFT JOIN contacts c ON c.id = j.contact_id
-    WHERE a.status = 'sent' AND a.id=(SELECT newest.id FROM art_versions newest WHERE newest.job_id=a.job_id ORDER BY newest.version DESC,newest.id DESC LIMIT 1) ORDER BY a.sent_at`)
+    WHERE j.status='active' AND j.stage!='complete' AND a.status = 'sent'
+      AND a.id=(SELECT newest.id FROM art_versions newest WHERE newest.job_id=a.job_id ORDER BY newest.version DESC,newest.id DESC LIMIT 1) ORDER BY a.sent_at`)
     .map((a) => ({ ...a, age: days(a.sent_at) }))
 
   // Repeat customers who have gone quiet — the cheapest revenue in the building.

@@ -95,6 +95,7 @@ function stash(res) {
 
 /** One request. Returns { status, text, json } — never throws on a non-2xx. */
 async function req(method, path, { body, headers = {}, cookies = true } = {}) {
+  lastRequest = `${method} ${path}`
   const h = { ...headers }
   if (body !== undefined) h['Content-Type'] = 'application/json'
   if (cookies && jar.size) h.Cookie = cookieHeader()
@@ -110,6 +111,7 @@ async function req(method, path, { body, headers = {}, cookies = true } = {}) {
   try { json = JSON.parse(text) } catch { /* html or empty is fine */ }
   return { status: res.status, text, json }
 }
+let lastRequest = ''
 
 /**
  * Reach into the shop's own database on a second connection.
@@ -6708,6 +6710,7 @@ try {
   const causes = []
   for (let c = err?.cause, i = 0; c && i < 4; c = c.cause, i++) causes.push(`${c.code ? `${c.code}: ` : ''}${c.message || c}`)
   say('✗', `harness error: ${err.message}${causes.length ? ` — ${causes.join(' <- ')}` : ''}`)
+  if (lastRequest) console.log(`      request: ${lastRequest}`)
   // The first frame is usually req() itself. Keep the next caller too: it names the actual
   // request in this long suite. A connection reset may mean the child died, so include its
   // state and recent output from this synthetic fixture server.

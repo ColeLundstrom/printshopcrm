@@ -28,11 +28,15 @@ export const UPCHARGE_SIZES = (stored = {}) => {
 export async function artView() {
   setPage('Art & Prepress')
   const rows = await api.get('/api/art')
+  const isCurrent = (a) => a.job_status === 'active' && a.job_stage !== 'complete'
+  const current = rows.filter(isCurrent)
+  const history = rows.filter((a) => !isCurrent(a))
   const groups = [
-    ['Waiting on customer', rows.filter((a) => a.status === 'sent'), 'amber'],
-    ['Changes requested', rows.filter((a) => a.status === 'rejected'), 'red'],
-    ['Not sent yet', rows.filter((a) => a.status === 'draft'), 'gray'],
-    ['Approved', rows.filter((a) => a.status === 'approved'), 'green'],
+    ['Waiting on customer', current.filter((a) => a.status === 'sent'), 'amber'],
+    ['Changes requested', current.filter((a) => a.status === 'rejected'), 'red'],
+    ['Not sent yet', current.filter((a) => a.status === 'draft'), 'gray'],
+    ['Approved', current.filter((a) => a.status === 'approved'), 'green'],
+    ['Completed & inactive', history, 'gray'],
   ]
 
   $('#view').innerHTML = rows.length ? groups.filter((g) => g[1].length).map(([title, list, color]) => `
@@ -45,6 +49,7 @@ export async function artView() {
           <div style="padding:11px">
             <div class="row"><strong style="font-size:12.5px">${esc(a.job_title || '')}</strong><div class="sp"></div><span class="tag">v${a.version}</span></div>
             <div class="dim" style="font-size:11.5px;margin-top:3px">${esc(a.contact_name || '')} · ${esc(a.job_number)}</div>
+            ${!isCurrent(a) ? `<div style="margin-top:6px">${pill(a.status)}</div>` : ''}
             <div class="dim" style="font-size:11px;margin-top:5px">${relTime(a.created_at)}</div>
             ${a.notes ? `<div class="muted" style="font-size:11.5px;margin-top:6px;font-style:italic">"${esc(a.notes)}"</div>` : ''}
           </div></div>`).join('')}
