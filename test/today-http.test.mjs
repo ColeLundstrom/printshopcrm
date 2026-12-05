@@ -27,7 +27,11 @@ test('Today reports complete tenant counts and truthful overdue work without cha
     job.run('TODAY-LATE', 'Late job', date(-3)); job.run('TODAY-NOW', 'Current job', today)
     job.run('TODAY-NEXT', 'Next job', date(1)); job.run('TODAY-LATER', 'Later job', date(8))
     const proof = db.prepare("INSERT INTO jobs(job_number,title,stage,status,due_date,approval_gated) VALUES(?,'Proof fixture','art_approval','active',?,0)")
-    for(let i=0;i<20;i++) proof.run('TODAY-PROOF-'+i,date(6))
+    const sentProof = db.prepare("INSERT INTO art_versions(job_id,version,status,filename,mime,sent_at) VALUES(?,1,'sent',?,'image/png',datetime('now','-1 day'))")
+    for(let i=0;i<20;i++) {
+      const id = Number(proof.run('TODAY-PROOF-'+i,date(6)).lastInsertRowid)
+      sentProof.run(id, `today-proof-${i}.png`)
+    }
     const invoice = db.prepare('INSERT INTO invoices(invoice_number,status,amount_due,amount_paid,due_date) VALUES(?,?,?,?,?)')
     invoice.run('TODAY-OWED','unpaid',100,25,date(-1))
     invoice.run('TODAY-CREDIT','unpaid',100,120,date(-1))
