@@ -183,7 +183,7 @@ async function exercise(viewport, cookies) {
     await check(scenario, 'Art queue separates active changes from finished-job proof history', async () => {
       await page.goto(server.base + '/#/art', { waitUntil: 'domcontentloaded' })
       const active = page.getByRole('heading', { name: 'Changes requested', exact: true }).locator('xpath=../..')
-      const past = page.getByRole('heading', { name: 'Shipping & completed', exact: true }).locator('xpath=../..')
+      const past = page.getByRole('heading', { name: 'Completed & inactive', exact: true }).locator('xpath=../..')
       await active.waitFor()
       assert.match(await active.innerText(), /Active revision fixture/)
       assert.doesNotMatch(await active.innerText(), /Finished revision fixture/)

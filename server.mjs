@@ -2356,15 +2356,15 @@ async function stripeWebhook(req, res) {
  * deliberately written to match the old client-side derivation, joins included: art_versions
  * INNER JOINs jobs (an estimate-only mockup has no job and was never counted), and unread only
  * counts messages whose contact still exists (the Inbox list is built FROM contacts). Art is
- * intentionally narrower now: shipping and completed jobs retain their proofs in history, but
- * cannot keep an urgent sidebar badge lit after the work has left prepress.
+ * intentionally narrower now: completed and inactive jobs retain their proofs in history, but
+ * cannot keep an urgent sidebar badge lit after the work is closed.
  *
  * `open_invoices` is the one number that gets MORE correct: it came from /api/dashboard's
  * `outstanding_invoices`, which carries LIMIT 8. The sidebar only renders a dot, so nothing visible
  * changes — but the value is now the truth rather than a page size.
  */
 const activeArtAttentionCount = () => get(`SELECT COUNT(*) AS n FROM art_versions a JOIN jobs j ON j.id=a.job_id
-  WHERE j.status='active' AND j.stage NOT IN ('shipping','complete') AND a.status IN ('sent','rejected')
+  WHERE j.status='active' AND j.stage!='complete' AND a.status IN ('sent','rejected')
     AND a.id=(SELECT newest.id FROM art_versions newest WHERE newest.job_id=a.job_id ORDER BY newest.version DESC,newest.id DESC LIMIT 1)`).n
 app.get('/api/chrome/badges', wrap((_req, res) => {
   const today = todayIso()
@@ -2549,12 +2549,12 @@ app.get('/api/today', wrap((req, res) => {
       href: `#/invoices/${i.id}`, amount: bal })
   }
   // Only the newest proof can need action. A rejected proof needs a revision, not a customer
-  // chase; an approved proof is done even if the job was left in Art Approval. Shipping and
-  // completed jobs keep their proof history but leave the urgent queue.
+  // chase; an approved proof is done even if the job was left in Art Approval. Closed jobs
+  // keep their proof history but leave the urgent queue. Shipping is still active work.
   for (const j of all(`SELECT j.*, c.name AS cn, a.status AS proof_status, a.sent_at AS proof_sent
       FROM jobs j LEFT JOIN contacts c ON c.id=j.contact_id
       LEFT JOIN art_versions a ON a.id=(SELECT newest.id FROM art_versions newest WHERE newest.job_id=j.id ORDER BY newest.version DESC,newest.id DESC LIMIT 1)
-      WHERE j.status='active' AND j.stage NOT IN ('shipping','complete')
+      WHERE j.status='active' AND j.stage!='complete'
         AND (a.status IN ('sent','rejected') OR (j.stage='art_approval' AND (a.status='draft' OR a.id IS NULL)))
       ORDER BY j.due_date LIMIT 6`)) {
     const waited = j.proof_status === 'sent' ? ageInDays(j.proof_sent) : null
@@ -5208,7 +5208,7 @@ app.get('/api/followups', wrap((_req, res) => {
   // Proofs sitting with the customer — these block production, so they cost days.
   const proofs = all(`SELECT a.*, j.job_number, j.title AS job_title, j.due_date, c.name AS contact_name, c.email
     FROM art_versions a JOIN jobs j ON j.id = a.job_id LEFT JOIN contacts c ON c.id = j.contact_id
-    WHERE j.status='active' AND j.stage NOT IN ('shipping','complete') AND a.status = 'sent'
+    WHERE j.status='active' AND j.stage!='complete' AND a.status = 'sent'
       AND a.id=(SELECT newest.id FROM art_versions newest WHERE newest.job_id=a.job_id ORDER BY newest.version DESC,newest.id DESC LIMIT 1) ORDER BY a.sent_at`)
     .map((a) => ({ ...a, age: days(a.sent_at) }))
 

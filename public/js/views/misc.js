@@ -28,7 +28,7 @@ export const UPCHARGE_SIZES = (stored = {}) => {
 export async function artView() {
   setPage('Art & Prepress')
   const rows = await api.get('/api/art')
-  const isCurrent = (a) => a.job_status === 'active' && a.job_stage !== 'shipping' && a.job_stage !== 'complete'
+  const isCurrent = (a) => a.job_status === 'active' && a.job_stage !== 'complete'
   const current = rows.filter(isCurrent)
   const history = rows.filter((a) => !isCurrent(a))
   const groups = [
@@ -36,7 +36,7 @@ export async function artView() {
     ['Changes requested', current.filter((a) => a.status === 'rejected'), 'red'],
     ['Not sent yet', current.filter((a) => a.status === 'draft'), 'gray'],
     ['Approved', current.filter((a) => a.status === 'approved'), 'green'],
-    ['Shipping & completed', history, 'gray'],
+    ['Completed & inactive', history, 'gray'],
   ]
 
   $('#view').innerHTML = rows.length ? groups.filter((g) => g[1].length).map(([title, list, color]) => `

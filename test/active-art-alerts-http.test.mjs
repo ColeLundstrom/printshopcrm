@@ -50,15 +50,16 @@ test('art attention follows the newest proof and active job lifecycle without lo
     const superseded = job('ATTN-SUPERSEDED'); art(superseded, 1, 'rejected'); art(superseded, 2, 'draft')
     const beforeRead = JSON.stringify(db.prepare('SELECT id,job_id,version,status FROM art_versions ORDER BY id').all())
 
-    assert.equal((await get('/api/chrome/badges')).body.art_pending, baseBadge + 2)
+    assert.equal((await get('/api/chrome/badges')).body.art_pending, baseBadge + 3)
     const today = (await get('/api/today')).body
-    assert.equal(today.pulse.approvals, basePulse + 2)
+    assert.equal(today.pulse.approvals, basePulse + 3)
     const titles = today.actions.filter(a => a.kind === 'approval').map(a => a.title)
     assert(titles.some(t => t.startsWith('Revise artwork') && t.includes('ATTN-REVISE')))
     assert(titles.some(t => t.startsWith('Chase proof approval') && t.includes('ATTN-WAIT')))
+    assert(titles.some(t => t.startsWith('Revise artwork') && t.includes('ATTN-SHIP')), 'shipping remains active work')
     assert(titles.some(t => t.startsWith('Add artwork for approval') && t.includes('ATTN-NEW')))
     assert(titles.some(t => t.startsWith('Send proof') && t.includes('ATTN-DRAFT')))
-    for (const code of ['ATTN-DONE', 'ATTN-SHIP', 'ATTN-OK']) assert(!titles.some(t => t.includes(code)), code)
+    for (const code of ['ATTN-DONE', 'ATTN-OK']) assert(!titles.some(t => t.includes(code)), code)
     const proofs = (await get('/api/followups')).body.proofs
     assert.equal(proofs.length, baseProofs + 1)
     assert(proofs.some(p => p.job_number === 'ATTN-WAIT'))
