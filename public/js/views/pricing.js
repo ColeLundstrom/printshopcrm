@@ -43,8 +43,53 @@ const chartTabs = () => `<div class="tabs" id="pm-tabs" style="margin-bottom:14p
    shop's to change, and a shop can add work the stock book never heard of. */
 
 async function loadBook() {
-  const b = await api.get('/api/pricebook')
-  renderBook(b)
+  const [b, fees] = await Promise.all([api.get('/api/pricebook'), api.get('/api/fee-presets').catch(() => ({ items: [], can_manage: false, unavailable: true }))])
+  renderBook(b, fees)
+}
+
+let feeData = { items: [], can_manage: false }
+function feePresetsCard(d) {
+  const active = d.items.filter((p) => !p.archived)
+  const archived = d.items.filter((p) => p.archived)
+  const row = (p) => `<div class="prod-task"><div><strong>${esc(p.name)}</strong> · ${money(p.amount)}${p.taxable ? ' · taxable' : ''}
+    ${p.description ? `<p class="dim">${esc(p.description)}</p>` : ''}</div>
+    ${d.can_manage ? `<div class="prod-actions"><button class="btn ghost sm" type="button" data-fee-edit="${p.id}">Edit</button><button class="btn ghost sm" type="button" data-fee-toggle="${p.id}">${p.archived ? 'Restore' : 'Archive'}</button></div>` : ''}</div>`
+  return `<div class="card" id="fee-presets"><div class="card-h"><h3>Saved fees</h3><div class="spacer"></div>${d.can_manage ? '<button class="btn sm" id="fee-new" type="button">+ New fee</button>' : ''}</div>
+    <div class="card-b"><p class="dim" style="font-size:12.5px;line-height:1.6">Save flat charges your team uses often: screen setup, artwork, digitizing or rush. Pick one on an estimate, then adjust that estimate if needed. Editing this list never changes an existing quote or invoice.</p>
+    ${d.unavailable ? '<p role="status" style="margin-top:12px;color:var(--red)">Saved fees are unavailable right now. Price matrices and custom estimate fees still work.</p>' : active.map(row).join('') || '<p class="dim" style="margin-top:12px">No saved fees yet. Estimates still let you add a custom fee.</p>'}
+    ${d.can_manage && archived.length ? `<details><summary>Archived fees (${archived.length})</summary>${archived.map(row).join('')}</details>` : ''}</div></div>`
+}
+
+async function refreshFeePresets() {
+  feeData = await api.get('/api/fee-presets')
+  const card = $('#fee-presets')
+  if (card) card.outerHTML = feePresetsCard(feeData)
+}
+
+function editFeePreset(p = null) {
+  modal({
+    title: p ? `Edit ${p.name}` : 'New saved fee',
+    body: `<div class="field"><label for="fee-name">Fee name</label><input class="input" id="fee-name" maxlength="80" value="${esc(p?.name || '')}" placeholder="e.g. Screen setup"></div>
+      <div class="field"><label for="fee-amount">Flat amount</label><input class="input" id="fee-amount" type="number" min="0" max="1000000" step="0.01" value="${esc(p?.amount ?? '')}"></div>
+      <div class="field"><label for="fee-description">Customer description (optional)</label><textarea class="input" id="fee-description" maxlength="240" rows="3">${esc(p?.description || '')}</textarea></div>
+      <label><input type="checkbox" id="fee-taxable" ${p?.taxable ? 'checked' : ''}> Taxable fee</label>
+      <p class="dim" style="margin-top:10px">New prices apply only when a fee is added to a future estimate.</p>`,
+    footer: '<button class="btn ghost" data-close>Cancel</button><button class="btn" id="fee-save">Save fee</button>',
+    onMount: (bg) => {
+      $('#fee-name', bg).focus()
+      $('#fee-save', bg).onclick = async () => {
+        const button = $('#fee-save', bg)
+        button.disabled = true
+        const input = { name: $('#fee-name', bg).value, amount: $('#fee-amount', bg).value,
+          description: $('#fee-description', bg).value, taxable: $('#fee-taxable', bg).checked }
+        try {
+          if (p) await api.put(`/api/fee-presets/${p.id}`, input)
+          else await api.post('/api/fee-presets', input)
+          closeModal(); await refreshFeePresets(); toast('Saved fee updated')
+        } catch (e) { toast(e.message, true); button.disabled = false }
+      }
+    },
+  })
 }
 
 const AXIS_HELP = {
@@ -93,7 +138,8 @@ function serviceCard(s) {
     </div></div>`
 }
 
-function renderBook(b) {
+function renderBook(b, fees) {
+  feeData = fees
   const app = $('#view')
   app.innerHTML = `<div class="stack">
     ${chartTabs()}
@@ -104,6 +150,7 @@ function renderBook(b) {
         <p class="dim" style="font-size:12.5px;line-height:1.6;margin-top:10px">Sell something this calculator has never modelled — mug printing, laser engraving, banners by the square foot? Build a <a href="#/matrices">price matrix of your own</a>: any name, your row and column headings, your prices.</p>
       </div></div>
 
+    ${feePresetsCard(fees)}
     <div class="card" id="pm-matrix-card"><div class="card-b dim" style="font-size:12.5px">Loading your price matrix…</div></div>
 
     ${b.services.map(serviceCard).join('')}
@@ -150,6 +197,18 @@ function wireBook(b) {
   if (bookBound) return
   bookBound = true
   onOnce($('#view'), '#pm-tabs button', (e, el) => leaveMatrix(() => loadChart(el.dataset.c)))
+  onOnce($('#view'), '#fee-new', () => editFeePreset())
+  onOnce($('#view'), '[data-fee-edit]', (_e, el) => {
+    const preset = feeData.items.find((p) => p.id === Number(el.dataset.feeEdit))
+    if (preset) editFeePreset(preset)
+  })
+  onOnce($('#view'), '[data-fee-toggle]', async (_e, el) => {
+    const preset = feeData.items.find((p) => p.id === Number(el.dataset.feeToggle))
+    if (!preset) return
+    el.disabled = true
+    try { await api.put(`/api/fee-presets/${preset.id}`, { archived: !preset.archived }); await refreshFeePresets(); toast(preset.archived ? 'Fee restored' : 'Fee archived') }
+    catch (e) { toast(e.message, true); el.disabled = false }
+  })
 
   const readCard = (card) => {
     const g = (f) => card.querySelector(`[data-f="${f}"]`)?.value
