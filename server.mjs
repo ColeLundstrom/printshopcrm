@@ -2986,6 +2986,21 @@ function feePresetsOr503(res) {
   try { return readFeePresets(getSettings().fee_presets) }
   catch { res.status(503).json({ error: 'Saved fees are unavailable. No fee was changed.', code: 'fee_presets_unavailable' }); return null }
 }
+function writeFeePreset(change, status = 200) {
+  // Read and write under the same SQLite BEGIN IMMEDIATE. Two app instances adding a fee at once
+  // cannot both choose the same next ID or overwrite the other's list.
+  return tx(() => {
+    let items
+    try { items = readFeePresets(getSettings().fee_presets) }
+    catch { return { status: 503, body: { error: 'Saved fees are unavailable. No fee was changed.', code: 'fee_presets_unavailable' } } }
+    let changed
+    try { changed = change(items) }
+    catch (e) { return { status: 400, body: { error: e.message, code: 'invalid_fee_preset' } } }
+    if (!changed) return { status: 404, body: { error: 'Fee not found.', code: 'fee_not_found' } }
+    setSetting('fee_presets', JSON.stringify(changed.items))
+    return { status, body: { preset: changed.preset } }
+  })
+}
 app.get('/api/fee-presets', wrap((req, res) => {
   const items = feePresetsOr503(res)
   if (!items) return
@@ -2994,25 +3009,20 @@ app.get('/api/fee-presets', wrap((req, res) => {
   res.json({ items: canManage ? items : items.filter((p) => !p.archived), can_manage: canManage })
 }))
 app.post('/api/fee-presets', requireRole('manager'), wrap((req, res) => {
-  const items = feePresetsOr503(res)
-  if (!items) return
-  let preset
-  try { preset = createFeePreset(items, req.body, currencyDigits(getSettings().currency)) }
-  catch (e) { return res.status(400).json({ error: e.message, code: 'invalid_fee_preset' }) }
-  tx(() => setSetting('fee_presets', JSON.stringify([...items, preset])))
-  res.status(201).json({ preset })
+  const result = writeFeePreset((items) => {
+    const preset = createFeePreset(items, req.body, currencyDigits(getSettings().currency))
+    return { items: [...items, preset], preset }
+  }, 201)
+  res.status(result.status).json(result.body)
 }))
 app.put('/api/fee-presets/:id', requireRole('manager'), wrap((req, res) => {
   const id = Number(req.params.id)
   if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: 'Fee ID must be a positive integer.', code: 'invalid_fee_id' })
-  const items = feePresetsOr503(res)
-  if (!items) return
-  let preset
-  try { preset = updateFeePreset(items, id, req.body, currencyDigits(getSettings().currency)) }
-  catch (e) { return res.status(400).json({ error: e.message, code: 'invalid_fee_preset' }) }
-  if (!preset) return res.status(404).json({ error: 'Fee not found.', code: 'fee_not_found' })
-  tx(() => setSetting('fee_presets', JSON.stringify(items.map((p) => p.id === id ? preset : p))))
-  res.json({ preset })
+  const result = writeFeePreset((items) => {
+    const preset = updateFeePreset(items, id, req.body, currencyDigits(getSettings().currency))
+    return preset && { items: items.map((p) => p.id === id ? preset : p), preset }
+  })
+  res.status(result.status).json(result.body)
 }))
 
 app.get('/api/estimates', wrap((req, res) => {

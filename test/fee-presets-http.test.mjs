@@ -94,6 +94,10 @@ test('saved flat fees are tenant-owned, manager-edited and copied into immutable
     assert.equal(invoice.body.items[1].unit_price, 25, 'Invoice inherits the original fee amount')
     assert.equal(invoice.body.amount_due, quote.body.total)
 
+    const simultaneous = await Promise.all(['Artwork', 'Digitizing'].map(name => req('/api/fee-presets', { name, amount: 15 })))
+    assert.deepEqual(simultaneous.map(r => r.status), [201, 201])
+    assert.equal(new Set(simultaneous.map(r => r.body.preset.id)).size, 2, 'Concurrent additions keep distinct IDs')
+
     const otherCreate = await req('/api/fee-presets', { name: 'Neighbor fee', amount: 9 }, otherToken)
     assert.equal(otherCreate.status, 201)
     assert.equal(otherCreate.body.preset.id, 1)
