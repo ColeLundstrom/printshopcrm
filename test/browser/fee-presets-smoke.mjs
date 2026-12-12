@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 /** Real Chrome, synthetic tenant, local-only network: saved fee setup and estimate selection. */
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { spawnSync } from 'node:child_process'
+import { DatabaseSync } from 'node:sqlite'
 import { createHttpTestServer } from '../helpers/http-test-server.mjs'
 import { isolateBrowser, redact } from './isolation.mjs'
 
@@ -74,6 +75,28 @@ try {
       assert.equal(await row.locator('[data-f="description"]').inputValue(), name)
       assert.equal(await row.locator('[data-f="unit_price"]').inputValue(), '25.5')
       assert.equal(await row.locator('[data-f="detail"]').inputValue(), 'One-time screen setup')
+      if (viewport.name === 'desktop') {
+        const slug = readdirSync(join(dest, 'data/tenants'))[0]
+        const db = new DatabaseSync(join(dest, 'data/tenants', slug, 'printshop.db'))
+        const original = db.prepare("SELECT value FROM settings WHERE key='fee_presets'").get().value
+        let fallback
+        try {
+          db.prepare("UPDATE settings SET value='broken-json' WHERE key='fee_presets'").run()
+          fallback = await context.newPage()
+          await fallback.goto(server.base + '/#/pricing', { waitUntil: 'domcontentloaded' })
+          await fallback.locator('#pm-tabs [data-c="book"]').click()
+          await fallback.getByText('Saved fees are unavailable right now. Price matrices and custom estimate fees still work.').waitFor()
+          assert(await fallback.locator('.pb-svc').count() > 0, 'Price book remains usable when presets are unavailable')
+          await fallback.goto(server.base + '/#/estimates/new', { waitUntil: 'domcontentloaded' })
+          await fallback.getByText('Saved fees are unavailable. You can still add a custom fee line.').waitFor()
+          await fallback.locator('#add-fee').click()
+          assert.equal(await fallback.locator('#rows .ir').count(), 2, 'Manual fee entry survives a broken optional preset list')
+        } finally {
+          await fallback?.close()
+          db.prepare("UPDATE settings SET value=? WHERE key='fee_presets'").run(original)
+          db.close()
+        }
+      }
       await isolation.waitForIdle()
       assert.deepEqual(scenario.blockedRequests, [])
       assert.deepEqual(scenario.networkErrors, [])

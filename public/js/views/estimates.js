@@ -99,7 +99,8 @@ export async function estimateEditor(id) {
   const params = new URLSearchParams(location.hash.split('?')[1] || '')
   const { contacts } = await api.get('/api/contacts')
   const settings = (await api.get('/api/settings')).settings
-  const feePresets = (await api.get('/api/fee-presets')).items.filter((p) => !p.archived)
+  const feeResult = await api.get('/api/fee-presets').catch(() => ({ items: [], unavailable: true }))
+  const feePresets = feeResult.items.filter((p) => !p.archived)
   let est = isNew
     ? { contact_id: +params.get('contact') || 0, items: [blankItem()], notes: '' } // never preselect, avoids quoting the wrong customer
     : await api.get(`/api/estimates/${id}`)
@@ -143,6 +144,7 @@ export async function estimateEditor(id) {
           <button class="btn ghost sm" id="read-email">Read from email</button>
           <button class="btn ghost sm" id="quote-calc">Price calculator</button>
         </div>
+        ${feeResult.unavailable ? '<p role="status" style="margin-top:8px;color:var(--red)">Saved fees are unavailable. You can still add a custom fee line.</p>' : ''}
         <div class="totbox">
           <div><span>Pieces</span><span id="pcs" class="dim">0</span></div>
           <div><span>Subtotal</span><span id="sub">$0.00</span></div>

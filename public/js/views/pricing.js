@@ -43,7 +43,7 @@ const chartTabs = () => `<div class="tabs" id="pm-tabs" style="margin-bottom:14p
    shop's to change, and a shop can add work the stock book never heard of. */
 
 async function loadBook() {
-  const [b, fees] = await Promise.all([api.get('/api/pricebook'), api.get('/api/fee-presets')])
+  const [b, fees] = await Promise.all([api.get('/api/pricebook'), api.get('/api/fee-presets').catch(() => ({ items: [], can_manage: false, unavailable: true }))])
   renderBook(b, fees)
 }
 
@@ -56,7 +56,7 @@ function feePresetsCard(d) {
     ${d.can_manage ? `<div class="prod-actions"><button class="btn ghost sm" type="button" data-fee-edit="${p.id}">Edit</button><button class="btn ghost sm" type="button" data-fee-toggle="${p.id}">${p.archived ? 'Restore' : 'Archive'}</button></div>` : ''}</div>`
   return `<div class="card" id="fee-presets"><div class="card-h"><h3>Saved fees</h3><div class="spacer"></div>${d.can_manage ? '<button class="btn sm" id="fee-new" type="button">+ New fee</button>' : ''}</div>
     <div class="card-b"><p class="dim" style="font-size:12.5px;line-height:1.6">Save flat charges your team uses often: screen setup, artwork, digitizing or rush. Pick one on an estimate, then adjust that estimate if needed. Editing this list never changes an existing quote or invoice.</p>
-    ${active.map(row).join('') || '<p class="dim" style="margin-top:12px">No saved fees yet. Estimates still let you add a custom fee.</p>'}
+    ${d.unavailable ? '<p role="status" style="margin-top:12px;color:var(--red)">Saved fees are unavailable right now. Price matrices and custom estimate fees still work.</p>' : active.map(row).join('') || '<p class="dim" style="margin-top:12px">No saved fees yet. Estimates still let you add a custom fee.</p>'}
     ${d.can_manage && archived.length ? `<details><summary>Archived fees (${archived.length})</summary>${archived.map(row).join('')}</details>` : ''}</div></div>`
 }
 
