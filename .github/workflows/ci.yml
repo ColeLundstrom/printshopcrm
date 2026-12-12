@@ -69,6 +69,9 @@ jobs:
           node --test test/browser-smoke-harness.test.mjs
       - name: Exercise desktop and mobile UI with Chrome sandbox enabled
         run: node test/browser/smoke.mjs
+      - name: Exercise saved fee setup and estimate selection in Chrome
+        if: ${{ !cancelled() && steps.browser_isolation.outcome == 'success' }}
+        run: node test/browser/fee-presets-smoke.mjs
       - name: Exercise purchasing desktop and mobile review with Chrome sandbox enabled
         if: ${{ !cancelled() && steps.browser_isolation.outcome == 'success' }}
         run: node test/browser/purchasing-smoke.mjs

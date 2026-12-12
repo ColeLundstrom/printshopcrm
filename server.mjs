@@ -20,6 +20,7 @@ import * as agentProduction from './lib/production.mjs'
 import { operatorConfig, saveOperatorConfig, operatorMessage } from './lib/slack-operator.mjs'
 import { validBrandColor, BRAND_THEMES } from './public/js/shared/branding.js'
 import { registerCostingRoutes } from './lib/costing-routes.mjs'
+import { readFeePresets, createFeePreset, updateFeePreset } from './lib/fee-presets.mjs'
 import { forgetMember } from './lib/member-cleanup.mjs'
 import { registerProductionRoutes } from './lib/production-routes.mjs'
 import { tvSnapshot } from './lib/tv.mjs'
@@ -49,7 +50,7 @@ import {
 import { renderDocument, packingSlip, pickTicket, customerStatement } from './lib/pdf.mjs'
 import { db, tenantStore, getDb } from './lib/db.mjs'
 // Money rounded to the shop currency's minor unit (pricing.js) — ¥ whole, $ cents.
-import { roundMoney } from './lib/db.mjs'
+import { roundMoney, currencyDigits } from './lib/db.mjs'
 import { lineUpcharges, upchargeFor } from './public/js/shared/pricing.js'
 import {
   createTenant, authMember, createSession, getSession, getSessionTenant, deleteSession,
@@ -2978,6 +2979,41 @@ app.post('/api/contacts/:id/note', wrap((req, res) => {
 const estimateView = (e) => ({ ...e, items: parse(e.items, []) })
 /** A rush tier in working days: a small whole number, or none. */
 const rushDaysIn = (v) => Math.max(0, Math.min(30, Math.trunc(Number(v) || 0)))
+
+/** Fee presets live in this tenant's settings. Applying one copies its price into an estimate
+ * line, so editing or archiving the preset never reprices a customer document. */
+function feePresetsOr503(res) {
+  try { return readFeePresets(getSettings().fee_presets) }
+  catch { res.status(503).json({ error: 'Saved fees are unavailable. No fee was changed.', code: 'fee_presets_unavailable' }); return null }
+}
+app.get('/api/fee-presets', wrap((req, res) => {
+  const items = feePresetsOr503(res)
+  if (!items) return
+  const canManage = hasRole(req, 'manager')
+  res.set('Cache-Control', 'private, no-store')
+  res.json({ items: canManage ? items : items.filter((p) => !p.archived), can_manage: canManage })
+}))
+app.post('/api/fee-presets', requireRole('manager'), wrap((req, res) => {
+  const items = feePresetsOr503(res)
+  if (!items) return
+  let preset
+  try { preset = createFeePreset(items, req.body, currencyDigits(getSettings().currency)) }
+  catch (e) { return res.status(400).json({ error: e.message, code: 'invalid_fee_preset' }) }
+  tx(() => setSetting('fee_presets', JSON.stringify([...items, preset])))
+  res.status(201).json({ preset })
+}))
+app.put('/api/fee-presets/:id', requireRole('manager'), wrap((req, res) => {
+  const id = Number(req.params.id)
+  if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: 'Fee ID must be a positive integer.', code: 'invalid_fee_id' })
+  const items = feePresetsOr503(res)
+  if (!items) return
+  let preset
+  try { preset = updateFeePreset(items, id, req.body, currencyDigits(getSettings().currency)) }
+  catch (e) { return res.status(400).json({ error: e.message, code: 'invalid_fee_preset' }) }
+  if (!preset) return res.status(404).json({ error: 'Fee not found.', code: 'fee_not_found' })
+  tx(() => setSetting('fee_presets', JSON.stringify(items.map((p) => p.id === id ? preset : p))))
+  res.json({ preset })
+}))
 
 app.get('/api/estimates', wrap((req, res) => {
   const status = String(req.query.status ?? '') // a repeated ?status= is an array, and node:sqlite refuses to bind one
