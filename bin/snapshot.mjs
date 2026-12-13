@@ -62,7 +62,6 @@ for (const src of dbs) {
   byName.set(name, src)
 }
 
-rmSync(OUT, { recursive: true, force: true })
 /*
  * The first write is the one that fails, and this is the worst possible moment for this file to
  * stop speaking English.
@@ -79,11 +78,14 @@ rmSync(OUT, { recursive: true, force: true })
  * bin/restore.mjs was given exactly this treatment for exactly this call, and said so in its own
  * comment. The half the upgrade actually runs never got it.
  */
-try { mkdirSync(OUT, { recursive: true }) } catch (e) {
+try {
+  rmSync(OUT, { recursive: true, force: true })
+  mkdirSync(OUT, { recursive: true })
+} catch (e) {
   die(`cannot write the snapshot into ${OUT} — ${e.code || e.message}.\n` +
     `    Run this as the user that owns the data, or pick a directory it can write:\n` +
     `      sudo -u <service-user> node ${process.argv[1]} ${process.argv.slice(2).join(' ')}\n` +
-    `    Nothing has been backed up, and nothing has been changed. Do not upgrade until this works.`)
+    `    Nothing has been backed up. Do not upgrade until this works.`)
 }
 
 let bytes = 0
