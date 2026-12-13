@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process'
 import { createHttpTestServer } from './helpers/http-test-server.mjs'
 import { DatabaseSync } from 'node:sqlite'
 
-test('customer import reports committed rows through COMMIT and activity failures, then resumes safely', { timeout: 120000 }, async () => {
+test('customer import previews Square contacts, deduplicates, reports committed rows and resumes safely', { timeout: 120000 }, async () => {
   const temp = mkdtempSync(join(tmpdir(), 'psc-contact-http-')), dest = join(temp, 'demo')
   const server = await createHttpTestServer(), { port, base } = server
   let db
@@ -31,6 +31,45 @@ test('customer import reports committed rows through COMMIT and activity failure
     const login = await fetch(base + '/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'dylan@example.test', password: readFileSync(join(dest, 'LOGIN.txt'), 'utf8').match(/Password: (.+)/)[1] }) })
     assert.equal(login.status, 200)
     const cookie = login.headers.getSetCookie().map(c => c.split(';')[0]).join('; ')
+    // Mirror Customers → Import CSV. The mapper runs before Preview and shares its column map
+    // with the multipart write; neither step may treat a spreadsheet's phone marker as a name error.
+    const square = [
+      'First Name,Last Name,Email Address,Phone Number',
+      "Jamie,Rivera,square-test@example.test,'+15025550102",
+      'Jamie,Duplicate,SQUARE-TEST@example.test,',
+      ',,no-name@example.test,',
+      'Casey,Invalid,invalid-phone@example.test,"+15025550102,+15025550103"',
+      'Alex,Invalid,"a@example.test,b@example.test",',
+    ].join('\n')
+    async function importSquare(options) {
+      const body = new FormData()
+      body.set('text', square)
+      for (const [k,v] of Object.entries(options)) body.set(k, String(v))
+      const res = await fetch(base + '/api/import/contacts', { method: 'POST', headers: { Cookie: cookie }, body })
+      assert.equal(res.status, 200)
+      return res.json()
+    }
+    const mapping = JSON.stringify((await importSquare({ mapping_only: true })).mapping)
+    const preview = await importSquare({ preview: true, mapping })
+    const savedPhone = () => db.prepare("SELECT phone FROM contacts WHERE email='square-test@example.test'").all().map(row => row.phone)
+    assert.deepEqual(savedPhone(), [], 'a preview cannot save any rows')
+    assert.equal(preview.to_import, 1, JSON.stringify(preview))
+    assert.equal(preview.sample[0].phone, '+15025550102')
+    const committed = await importSquare({ preview: false, mapping })
+    for (const result of [preview, committed]) {
+      assert.equal(result.duplicates, 1)
+      assert.equal(result.skipped, 3)
+      assert.equal(result.skipped_no_name, 1)
+      assert.deepEqual(result.rejected.map(x => x.row), [5, 6])
+      assert.match(result.rejected[0].reason, /phone/)
+      assert.match(result.rejected[1].reason, /email/)
+    }
+    assert.equal(committed.created, 1)
+    const retry = await importSquare({ preview: false, mapping })
+    assert.equal(retry.created, 0)
+    assert.equal(retry.duplicates, 2)
+    assert.deepEqual(savedPhone(), ['+15025550102'])
+
     const text = 'Name,Email\n' + Array.from({ length: 600 }, (_, i) => `Imported Customer ${i + 1},import${i + 1}@example.test`).join('\n')
     const submit = () => fetch(base + '/api/import/contacts', { method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) })
     const stored = () => db.prepare("SELECT COUNT(*) n FROM contacts WHERE email LIKE 'import%@example.test'").get().n

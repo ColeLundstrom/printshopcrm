@@ -3,29 +3,27 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { spawn } from 'node:child_process'
-import { createServer } from 'node:net'
+import { fileURLToPath } from 'node:url'
+import { createHttpTestServer } from './helpers/http-test-server.mjs'
 import { startFakeSs } from './helpers/fake-ss.mjs'
-
-const freePort = () => new Promise((resolve, reject) => { const s = createServer(); s.once('error', reject); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)) }) })
 
 test('live stock and the blank catalog over HTTP: roles, shops, and SKUs through to the purchase order', { timeout: 120000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'psc-stock-http-'))
-  const fake = await startFakeSs()
-  const port = await freePort(), base = `http://127.0.0.1:${port}`
-  const app = spawn(process.execPath, ['--no-warnings', 'server.mjs'], {
-    cwd: new URL('..', import.meta.url),
-    env: { ...process.env, PSC_DB: join(dir, 'printshop.db'), PSC_AUTH: '1', PSC_SECRET: 'stock-http-fixture', PORT: String(port), PSC_TICK_MS: '3600000',
-      SSACTIVEWEAR_API_BASE: fake.base, SS_ACCOUNT: '', SS_API_KEY: '', SANMAR_USER: '', SANMAR_PASS: '', ALPHA_ACCOUNT: '', ALPHA_PASS: '', PSC_PUBLIC_URL: base },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-  let log = ''; app.stdout.on('data', (d) => { log += d }); app.stderr.on('data', (d) => { log += d })
+  let fake, server
   try {
-    for (let i = 0; ; i++) {
-      try { if ((await fetch(base + '/health')).ok) break } catch { /* not up yet */ }
-      if (i > 150) throw new Error('server did not start:\n' + log)
-      await new Promise((r) => setTimeout(r, 100))
-    }
+    fake = await startFakeSs()
+    server = await createHttpTestServer()
+    const { base } = server
+    await server.start({
+      cwd: fileURLToPath(new URL('..', import.meta.url)),
+      preloadDir: dir,
+      env: { ...process.env, PSC_DEMO: '1', PSC_DB: join(dir, 'printshop.db'), PSC_AUTH: '1', PSC_SECRET: 'stock-http-fixture', PSC_TICK_MS: '3600000',
+        SSACTIVEWEAR_API_BASE: fake.base, SS_ACCOUNT: '', SS_API_KEY: '', SANMAR_USER: '', SANMAR_PASS: '', ALPHA_ACCOUNT: '', ALPHA_PASS: '' },
+      args: ['--no-warnings', 'server.mjs'],
+    })
+    const health = await fetch(base + '/health', { signal: AbortSignal.timeout(5000) })
+    assert.equal(health.status, 200, 'the app responds on the reserved test listener')
+    assert.equal((await health.json()).ok, true)
     const session = async (path, body) => {
       const r = await fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       assert.equal(r.status, 200, `${path}: ${await r.clone().text()}`)
@@ -110,9 +108,10 @@ test('live stock and the blank catalog over HTTP: roles, shops, and SKUs through
     const roi = (await call(owner, `/api/roi/${conv.json.job_id}`)).json
     assert.equal(roi.blank_basis, 'yours')
   } finally {
-    app.kill('SIGTERM')
-    await new Promise((r) => { app.once('exit', r); setTimeout(r, 4000) })
-    await fake.close()
-    rmSync(dir, { recursive: true, force: true })
+    try { await server?.close() }
+    finally {
+      try { await fake?.close() }
+      finally { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) }
+    }
   }
 })

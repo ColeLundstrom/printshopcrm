@@ -2938,7 +2938,7 @@ app.post('/api/import/contacts', uploadMem.single('file'), reTenant, requireRole
 
   const preview = req.body?.preview === 'true' || req.body?.preview === true
   if (preview) {
-    return res.json({ preview: true, columns, total_rows: rows.length, to_import: toAdd.length, duplicates: dupes, skipped: skippedNoName + invalid.length, rejected: invalid.slice(0, 50), sample: toAdd.slice(0, 8) })
+    return res.json({ preview: true, columns, total_rows: rows.length, to_import: toAdd.length, duplicates: dupes, skipped: skippedNoName + invalid.length, skipped_no_name: skippedNoName, rejected: invalid.slice(0, 50), sample: toAdd.slice(0, 8) })
   }
 
   // Only committed batches count. Storage failures stop the import; constraint failures may
@@ -2956,7 +2956,7 @@ app.post('/api/import/contacts', uploadMem.single('file'), reTenant, requireRole
       resume: 'Fix that, then upload the SAME file again — anyone whose email address is already in your customer list is skipped. Rows with no email address cannot be matched, so check those for duplicates afterwards.',
     }))
   }
-  res.json({ preview: false, created, duplicates: dupes + newDupes, skipped: skippedNoName + rejected + invalid.length, rejected: invalid.slice(0, 50), total_rows: rows.length })
+  res.json({ preview: false, created, duplicates: dupes + newDupes, skipped: skippedNoName + rejected + invalid.length, skipped_no_name: skippedNoName, rejected: invalid.slice(0, 50), total_rows: rows.length })
 }))
 
 app.post('/api/contacts/:id/note', wrap((req, res) => {
