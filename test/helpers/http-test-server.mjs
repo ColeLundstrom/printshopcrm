@@ -75,11 +75,11 @@ export async function createHttpTestServer() {
     port, base,
     get child() { return current?.child || null },
     get currentAddress() { return current?.address || null },
-    async start({ cwd, env, args = ['server.mjs'], onOutput = () => {} }) {
+    async start({ cwd, preloadDir = cwd, env, args = ['server.mjs'], onOutput = () => {} }) {
       assert.equal(closed, false, 'test gateway is closed')
       assert.equal(current, null, 'stop and await the existing child before starting another')
       assert.ok(args.length && args.at(-1) === 'server.mjs', 'entry point must be the actual server')
-      const token = randomUUID(), preload = join(cwd, 'http-test-listener.mjs')
+      const token = randomUUID(), preload = join(preloadDir, 'http-test-listener.mjs')
       // Workers inherit --import. Only the main app listener belongs on this IPC channel;
       // checkpoint workers must keep their normal preloads and unmodified HTTP prototype.
       writeFileSync(preload, "import http from 'node:http';\nimport {isMainThread} from 'node:worker_threads';\nif(isMainThread)(" + installListenerReporter.toString() + ')(http);\n', { mode: 0o600 })
@@ -118,7 +118,11 @@ export async function createHttpTestServer() {
         const text = String(bytes); running.boot += text; onOutput(text); checkReady()
       })
       try { return await deadline(ready, 30000, 'Actual test server did not report its bound listener and ready log') }
-      catch (error) { await stop(); throw error }
+      catch (error) {
+        const boot = running.boot.trim().slice(-4000) || '(no child output)'
+        await stop()
+        throw new Error(error.message + '\n' + boot, { cause: error })
+      }
     },
     stop,
     async assertPortOwned() {
