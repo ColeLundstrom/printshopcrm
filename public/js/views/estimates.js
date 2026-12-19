@@ -3,14 +3,14 @@ import { locationPricing, normalizeLocationItem, pickedLocation } from '../share
 import { unsupportedScreenPrintMethods } from '../shared/capacity-scope.js'
 import { recipientsPanel, bindRecipientEditor } from '../shared/billing-recipients.js'
 import { api, $, $$, el, esc, money, money0, moneyShort, undoable, fmtDate, pill, setPage, empty, toast, go, on, formData, modal, closeModal, confirmModal, today , localDay, copyText, guardLeave, onOnce, onceClick, routeToken, routeIsCurrent } from '../core.js'
-import { COMMON_SIZES, SIZES, sizeTotal, sizeSummary, lineUpcharges, lineAmount, lineQty, lineUpcharge, computeTotals, jobCost, margin, marginVerdict, lineBlankCost, lineBlankCostKnown, guessColors, priceForMargin, raiseToSubtotal, valuePerHour } from '../shared/pricing.js'
+import { COMMON_SIZES, SIZES, sizeTotal, sizeSummary, lineUpcharges, lineAmount, lineQty, lineUpcharge, computeTotals, jobCost, margin, marginVerdict, lineBlankCost, lineBlankCostKnown, guessColors, priceForMargin, valuePerHour } from '../shared/pricing.js'
 import { quoteModal } from './quote.js'
 import { fetchStock, knownStock, paintStock, stampSkus, stockLineText } from '../shared/stock.js'
 import { PAGE, listState, applyList, sortTh, toggleSort, listFoot } from '../shared/list-tools.js'
 import { intakeModal } from './intake.js'
 import { matrixPickerModal } from './matrices.js'
 import { takeEstimatePrefill } from './assistant.js'
-import { feeLineSnapshot } from '../shared/fee-presets.js'
+import { feeLabel, feeLineSnapshot, pricePercentageFees, raiseWithFees } from '../shared/fee-presets.js'
 
 let listFilter = 'all'
 
@@ -241,6 +241,7 @@ export async function estimateEditor(id) {
   }
 
   const rowHtml = (it, i) => {
+    const rule = it.fee_rule
     const gridded = !!it.sizes
     const extra = lineUpcharge(it, up)
     const itemUp = lineUpcharges(it, up)
@@ -249,14 +250,22 @@ export async function estimateEditor(id) {
       <input class="input" data-f="detail" aria-label="Detail or decoration, line ${i + 1}" value="${esc(it.decoration_pricing ? it.decoration_pricing.notes || '' : it.detail || '')}" placeholder="${gridded ? 'Black, 2 colors front' : 'One-time charge'}">
       ${gridded
         ? `<div class="qtycell" title="Set by the size grid">${lineQty(it)}<span class="dim" style="font-size:10px"> pcs</span></div>`
-        : `<div class="qty-wrap"><input class="input num" data-f="qty" type="number" min="0" aria-label="Quantity, line ${i + 1}" value="${esc(it.qty)}"></div>`}
+        : `<div class="qty-wrap"><input class="input num" data-f="qty" ${rule ? 'readonly' : ''} type="number" min="0" aria-label="Quantity, line ${i + 1}" value="${esc(it.qty)}"></div>`}
       <div class="rate-cell">
-        <input class="input num" data-f="unit_price" ${it.decoration_pricing ? 'readonly title="Combined garment and location rate. Edit the garment rate or each location below."' : ''} type="number"${gridded ? ' min="0"' : ''} step="0.01" aria-label="Rate, line ${i + 1}" value="${esc(it.unit_price)}">
-        <button class="mx-btn" ${it.decoration_pricing ? 'disabled' : ''} data-mx="${i}" type="button" title="${it.matrix ? `Priced from ${esc(it.matrix.name)}: ${esc(it.matrix.row)} × ${esc(it.matrix.col)}. Click to change.` : 'Price this line from one of your price matrices'}" aria-label="Price from a matrix">▦</button>
+        <input class="input num" data-f="unit_price" ${rule ? 'readonly' : ''} ${it.decoration_pricing ? 'readonly title="Combined garment and location rate. Edit the garment rate or each location below."' : ''} type="number"${gridded ? ' min="0"' : ''} step="0.01" aria-label="Rate, line ${i + 1}" value="${esc(it.unit_price)}">
+        <button class="mx-btn" ${rule || it.decoration_pricing ? 'disabled' : ''} data-mx="${i}" type="button" title="${it.matrix ? `Priced from ${esc(it.matrix.name)}: ${esc(it.matrix.row)} × ${esc(it.matrix.col)}. Click to change.` : 'Price this line from one of your price matrices'}" aria-label="Price from a matrix">▦</button>
       </div>
       <div class="amt">${displayLineAmount(it, up)}</div>
       <button class="del" data-del="${i}" title="Remove line" aria-label="Remove line ${i + 1}">&times;</button>
     </div>
+    ${rule ? `<div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 12px;background:var(--surface);border-bottom:1px solid var(--line)">
+      <strong>${esc(rule.rate)}% of sized items</strong>
+      <select class="input" style="width:auto" aria-label="Fee base, line ${i+1}" data-fee-base="${i}">
+        <option value="gross">Before discounts</option><option value="net" ${rule.after_discounts ? 'selected' : ''}>After discounts</option>
+      </select>
+      <span class="dim" data-fee-summary="${i}" aria-live="polite"></span>
+      <button type="button" class="btn ghost sm" data-fee-fixed="${i}">Use fixed amount</button>
+    </div>` : ''}
     ${gridded ? `<div class="sizegrid" data-sg="${i}">
       ${sizesFor(it).map((s) => `<label class="sz ${Number(it.sizes[s]) > 0 ? 'on' : ''}">
         <span>${esc(s)}${itemUp[s] ? `<em>+${esc(moneyShort(itemUp[s]))}</em>` : ''}</span>
@@ -272,7 +281,20 @@ export async function estimateEditor(id) {
 
   const totals = () => {
     let t
-    try { t = computeTotals(items, +$('#tax').value || 0, up) } catch {
+    try {
+      for (const { index, base, amount, minimumApplied } of pricePercentageFees(items, up)) {
+        const it = items[index]
+        it.unit_price = amount
+        const row = $(`.ir[data-i="${index}"]`)
+        row.querySelector('[data-f="unit_price"]').value = amount
+        row.querySelector('.amt').textContent = money(amount)
+        const minimum = it.fee_rule.minimum
+        $(`[data-fee-summary="${index}"]`).textContent = base
+          ? money(base) + ' base' + (minimum ? ' · ' + money(minimum) + ' minimum' + (minimumApplied ? ' applied' : '') : '')
+          : 'No eligible sized items. No fee charged.'
+      }
+      t = computeTotals(items, +$('#tax').value || 0, up)
+    } catch {
       for(const id of ['sub','taxv','tot']) $('#'+id).textContent='—'
       $('#margin-guard').hidden=true
       return
@@ -403,7 +425,7 @@ export async function estimateEditor(id) {
       ? `<div class="pm-walk">Your ${esc(floor)}% target cannot be reached at any price. Set a target under 100% in Settings.</div>`
       : below
         ? `<div class="pm-walk pm-raise"><span><strong>Raise to ${money(walk)}</strong> (${money(walk / pieces)}/pc) to hit your ${esc(floor)}% target.</span>
-          ${scalable ? `<button type="button" class="btn sm pm-apply" data-pm-apply title="Scales every garment line's unit price by the same factor. Fees, discounts and size upcharges keep their amounts.">Apply ${money(walk)}</button>` : ''}</div>`
+          ${scalable ? `<button type="button" class="btn sm pm-apply" data-pm-apply title="Scales every garment line's unit price by the same factor. Percentage fees update with garment prices. Flat fees, discounts and size upcharges stay fixed.">Apply ${money(walk)}</button>` : ''}</div>`
         : `<div class="pm-walk">Walk-away price at your ${esc(floor)}% target: <strong>${money(walk)}</strong> (${money(walk / pieces)}/pc)${revenue - walk >= 0.01 ? ` · ${money(revenue - walk)} of room` : ''}.</div>`
     paintMeter(g, tone, floor, m.margin,
       `<span class="pm-pct">${m.margin}%</span><span class="pm-verdict">${below && m.margin >= 0 ? 'Below target' : esc(v.label)}</span>`,
@@ -482,7 +504,7 @@ export async function estimateEditor(id) {
   on($('#margin-guard'), '[data-pm-apply]', () => {
     const s = meterState
     if (!s || !(s.walk > 0)) return
-    const plan = raiseToSubtotal(items, s.walk, up)
+    const plan = raiseWithFees(items, s.walk, up)
     if (!plan) return toast('Add a unit price to a garment line first, then Apply can scale it.', true)
     for (const c of plan.changes) items[c.index].unit_price = c.to
     lastRaise = plan
@@ -710,6 +732,18 @@ export async function estimateEditor(id) {
   }
   on($('#rows'), '[data-mx]', (_e, t) => priceFromMatrix(+t.dataset.mx))
 
+  on(rowsRoot, '[data-fee-base]', (_e, t) => {
+    items[Number(t.dataset.feeBase)].fee_rule.after_discounts = t.value === 'net'
+    markEditorDirty()
+    totals()
+  }, 'change')
+  on(rowsRoot, '[data-fee-fixed]', (_e, t) => {
+    const i = Number(t.dataset.feeFixed)
+    delete items[i].fee_rule
+    markEditorDirty()
+    draw()
+    $(`.ir[data-i="${i}"] [data-f="unit_price"]`).focus()
+  })
   const addLine = (mk) => { items.push(mk()); markEditorDirty(); draw(); $$('#rows .ir').pop().querySelector('input').focus() }
   $('#add').onclick = () => addLine(blankItem)
   $('#add-fee').onclick = () => {
@@ -717,7 +751,7 @@ export async function estimateEditor(id) {
     modal({
       title: 'Add a fee',
       body: `<p class="dim">Choose a saved fee or add a custom amount. You can edit this line before saving.</p>
-        <div class="stack" style="margin-top:12px">${feePresets.map((p) => `<button class="btn ghost" type="button" data-pick-fee="${p.id}" style="display:block;text-align:left;white-space:normal;overflow-wrap:anywhere;width:100%;line-height:1.45"><strong>${esc(p.name)}</strong> · ${money(p.amount)}${p.taxable ? ' · taxable' : ''}${p.description ? `<span class="dim" style="display:block;margin-top:3px">${esc(p.description)}</span>` : ''}</button>`).join('')}</div>`,
+        <div class="stack" style="margin-top:12px">${feePresets.map((p) => `<button class="btn ghost" type="button" data-pick-fee="${p.id}" style="display:block;text-align:left;white-space:normal;overflow-wrap:anywhere;width:100%;line-height:1.45"><strong>${esc(p.name)}</strong> · ${esc(feeLabel(p, money))}${p.taxable ? ' · taxable' : ''}${p.description ? `<span class="dim" style="display:block;margin-top:3px">${esc(p.description)}</span>` : ''}</button>`).join('')}</div>`,
       footer: '<button class="btn ghost" data-close>Cancel</button><button class="btn" id="fee-custom" type="button">Custom fee</button>',
       onMount: (bg) => {
         on(bg, '[data-pick-fee]', (_e, button) => {
@@ -751,7 +785,15 @@ export async function estimateEditor(id) {
   $('#tax').oninput = totals
   $('#cancel').onclick = () => go(isNew ? '/estimates' : `/estimates/${id}`)
   $('#save').onclick = async () => {
-    try { items=items.map(normalizeLocationItem) } catch(e) { return toast(e.message,true) }
+    try {
+      items = items.map(normalizeLocationItem)
+      for (const { index, amount } of pricePercentageFees(items, up)) {
+        if (items[index].unit_price !== amount) {
+          totals()
+          return toast('Review the updated fee before saving.', true)
+        }
+      }
+    } catch (e) { return toast(e.message, true) }
     const payload = {
       contact_id: +$('#contact').value,
       items: items.filter((i) => i.description.trim() || i.unit_price),

@@ -6,8 +6,32 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { createHttpTestServer } from './helpers/http-test-server.mjs'
-import { feeLineSnapshot } from '../public/js/shared/fee-presets.js'
+import { setMoneyDigits } from '../public/js/shared/pricing.js'
+import { feeLineSnapshot, pricePercentageFees, raiseWithFees } from '../public/js/shared/fee-presets.js'
 import { updateFeePreset } from '../lib/fee-presets.mjs'
+
+test('percentage fees include sized work, never other fees, and round once in shop currency', () => {
+  const gross = feeLineSnapshot({ kind: 'percent', rate: 12.5, minimum: 0, after_discounts: false })
+  const net = { ...gross, fee_rule: { ...gross.fee_rule, after_discounts: true } }
+  const lines = [{ sizes: { M: 1, '2XL': 1 }, unit_price: 10.02, size_upcharges: { '2XL': 2 } },
+    { qty: 1, unit_price: 500 }, { qty: 1, unit_price: -10 }, gross, net]
+  assert.deepEqual(pricePercentageFees(lines).map(f => [f.base, f.amount]), [[22.04, 2.76], [12.04, 1.51]])
+  const rush = { ...gross, fee_rule: { rate: 15, minimum: 25, after_discounts: true } }
+  assert.equal(pricePercentageFees([rush])[0].amount, 0)
+  assert.equal(pricePercentageFees([{ sizes: { S: 1 }, unit_price: 5 }, lines[2], rush])[0].amount, 0)
+  const underpriced = [{ sizes: { S: 10 }, unit_price: 10 }, { ...rush, unit_price: 25 }]
+  const raised = raiseWithFees(underpriced, 230, {})
+  assert.equal(raised.changes[0].to, 20, 'Target includes the fee rising above its minimum')
+  assert.equal(underpriced[1].unit_price, 25, 'Preview leaves the quote untouched')
+  const decorated = { sizes: { M: 10 }, decoration_pricing: { version: 1, garment_price: 10,
+    locations: [{ location: 'Sleeve', method: 'DTF', unit: 'piece', price: 2 },
+      { location: 'Front', method: 'Embroidery', unit: 'flat', price: 40 }] } }
+  assert.equal(pricePercentageFees([decorated, gross])[0].amount, 20)
+  try {
+    setMoneyDigits(0)
+    assert.equal(pricePercentageFees([{ sizes: { M: 1 }, unit_price: 100 }, gross])[0].amount, 13)
+  } finally { setMoneyDigits(2) }
+})
 
 test('archiving a fee after a currency change does not round its saved price', () => {
   const old = { id: 1, name: 'Setup', description: '', amount: 25.5, taxable: false, archived: false }
@@ -15,7 +39,7 @@ test('archiving a fee after a currency change does not round its saved price', (
   assert.throws(() => updateFeePreset([old], 1, { amount: 25.5 }, 0), /decimal places/)
 })
 
-test('saved flat fees are tenant-owned, manager-edited and copied into immutable invoice prices', { timeout: 120000 }, async () => {
+test('saved flat and percentage fees are tenant-owned, manager-edited and copied into immutable invoice prices', { timeout: 120000 }, async () => {
   const temp = mkdtempSync(join(tmpdir(), 'psc-fees-')), dest = join(temp, 'demo'), server = await createHttpTestServer()
   let db, control
   try {
@@ -93,6 +117,51 @@ test('saved flat fees are tenant-owned, manager-edited and copied into immutable
     assert.equal(invoice.status, 200)
     assert.equal(invoice.body.items[1].unit_price, 25, 'Invoice inherits the original fee amount')
     assert.equal(invoice.body.amount_due, quote.body.total)
+
+    // Rehearse adding percent pricing alongside an existing flat fee and issued invoice.
+    const existingInvoice = db.prepare('SELECT * FROM invoices WHERE id=?').get(converted.body.invoice_id)
+    const oldPreset = (await req('/api/fee-presets')).body.items[0]
+    const rule = { kind: 'percent', name: 'Rush', rate: 15, minimum: 25, taxable: true, after_discounts: true }
+    for (const bad of [{ rate: 0 }, { rate: 100.01 }, { rate: 1.123 }, { rate: true }, { minimum: -1 },
+      { minimum: '' }, { minimum: 1.123 }, { amount: 10 }, { after_discounts: 'false' }]) {
+      assert.equal((await req('/api/fee-presets', { ...rule, ...bad })).status, 400)
+    }
+    assert.equal((await req('/api/fee-presets', rule, 'fees-staff')).status, 403)
+    const saved = await req('/api/fee-presets', rule, 'fees-manager')
+    assert.equal(saved.status, 201)
+    const fee = saved.body.preset
+    assert.deepEqual((await req('/api/fee-presets', undefined, otherToken)).body.items, [])
+    const rush = { ...feeLineSnapshot(fee), unit_price: 30 }
+    const work = { description: 'Batch', sizes: { M: 22 }, unit_price: 10, taxable: true }
+    const discount = { description: 'Discount', qty: 1, unit_price: -20, taxable: true }
+    const input = { contact_id: customer.body.id, tax_rate: 10, items: [work, discount, line, rush] }
+    for (const bad of [{ unit_price: 33 }, { qty: 2 }, { sizes: { M: 2 } }, { fee_rule: { ...rush.fee_rule, rate: -15 } }]) {
+      const response = await req('/api/estimates', { ...input, items: [work, discount, line, { ...rush, ...bad }] })
+      assert.equal(response.body.code, 'invalid_percentage_fee')
+    }
+    const order = await req('/api/estimates', input, 'fees-staff')
+    assert.equal(order.status, 200, JSON.stringify(order.body))
+    assert.equal(order.body.subtotal, 255)
+    assert.equal(order.body.tax, 23)
+    assert.equal(order.body.total, 278)
+    const url = '/api/estimates/' + order.body.id
+    const revised = order.body.items
+    revised[0].sizes.M = 10
+    assert.equal((await req(url, { items: revised }, 'fees-owner', 'PUT')).status, 400)
+    assert.equal((await req(url)).body.total, 278)
+    revised[3].unit_price = 25
+    assert.equal((await req(url, { items: revised }, 'fees-owner', 'PUT')).status, 200)
+    const before = (await req(url)).body
+    assert.equal(before.total, 140.5)
+    assert.equal((await req(url + '/convert', { commercial_revision: order.body.commercial_revision })).status, 409)
+    const invoiceId = (await req(url + '/convert', { title: 'Rush batch', commercial_revision: before.commercial_revision })).body.invoice_id
+    assert.ok(invoiceId)
+    assert.equal((await req('/api/fee-presets/' + fee.id, { rate: 22, archived: true }, 'fees-manager', 'PUT')).status, 200)
+    assert.deepEqual((await req(url)).body.items, before.items)
+    assert.equal((await req('/api/invoices/' + invoiceId)).body.amount_due, 140.5)
+    assert.deepEqual((await req('/api/fee-presets')).body.items[0], oldPreset)
+    assert.deepEqual(db.prepare('SELECT * FROM invoices WHERE id=?').get(converted.body.invoice_id), existingInvoice)
+    assert.deepEqual(db.prepare('SELECT items,subtotal,total FROM estimates WHERE id=?').get(quote.body.id), quoteStored)
 
     const simultaneous = await Promise.all(['Artwork', 'Digitizing'].map(name => req('/api/fee-presets', { name, amount: 15 })))
     assert.deepEqual(simultaneous.map(r => r.status), [201, 201])
