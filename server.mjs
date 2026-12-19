@@ -20,6 +20,7 @@ import * as agentProduction from './lib/production.mjs'
 import { operatorConfig, saveOperatorConfig, operatorMessage } from './lib/slack-operator.mjs'
 import { validBrandColor, BRAND_THEMES } from './public/js/shared/branding.js'
 import { registerCostingRoutes } from './lib/costing-routes.mjs'
+import { pricePercentageFees } from './public/js/shared/fee-presets.js'
 import { readFeePresets, createFeePreset, updateFeePreset } from './lib/fee-presets.mjs'
 import { forgetMember } from './lib/member-cleanup.mjs'
 import { registerProductionRoutes } from './lib/production-routes.mjs'
@@ -3083,7 +3084,20 @@ const unknownSizes = (keys) => ({
 const lineRefusal = (message, code) => Object.assign(new Error(message), { status: 400, expose: true, code, lineRefusal: true })
 /** sanitizeEstimateItems for a route: a refusal is answered 400 with its code; null means answered. */
 const sanitizeEstimateItemsOr400 = (items, res, rejected) => {
-  try { return sanitizeEstimateItems(items, rejected) }
+  try {
+    const lines = sanitizeEstimateItems(items, rejected)
+    if (lines.some(line => line.fee_rule != null)) {
+      try {
+        for (const { index, amount } of pricePercentageFees(lines, getUpcharges())) {
+          const line = lines[index]
+          if (line.unit_price !== amount) throw new Error('The percentage fee changed. Review the updated amount before saving.')
+          const { rate, minimum, after_discounts } = line.fee_rule
+          line.fee_rule = { rate, minimum, after_discounts }
+        }
+      } catch (err) { throw lineRefusal(err.message, 'invalid_percentage_fee') }
+    }
+    return lines
+  }
   catch (e) { if (!e?.lineRefusal) throw e; res.status(400).json({ error: e.message, code: e.code }); return null }
 }
 // No shop charges more than this EXTRA per piece for a size. Far above any real 6XL upcharge,
