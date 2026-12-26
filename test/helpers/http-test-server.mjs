@@ -84,7 +84,9 @@ export async function createHttpTestServer() {
       // checkpoint workers must keep their normal preloads and unmodified HTTP prototype.
       writeFileSync(preload, "import http from 'node:http';\nimport {isMainThread} from 'node:worker_threads';\nif(isMainThread)(" + installListenerReporter.toString() + ')(http);\n', { mode: 0o600 })
       const child = spawn(process.execPath, [...args.slice(0, -1), '--import', pathToFileURL(preload).href, args.at(-1)], {
-        cwd, env: { ...env, PORT: '0', PSC_HOST: '127.0.0.1', PSC_PUBLIC_URL: base, PSC_TEST_LISTENER_TOKEN: token },
+        // The server computes shop-local dates in its own zone, and tests compare against theirs:
+        // hand the child the caller's TZ, or an evening run with TZ set disagrees by a day.
+        cwd, env: { ...(process.env.TZ ? { TZ: process.env.TZ } : {}), ...env, PORT: '0', PSC_HOST: '127.0.0.1', PSC_PUBLIC_URL: base, PSC_TEST_LISTENER_TOKEN: token },
         stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
       })
       const running = { child, state: 'starting', didExit: false, didClose: false, result: null, address: null, boot: '' }

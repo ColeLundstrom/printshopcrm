@@ -45,8 +45,8 @@
   "dependencies": {
     "express": "^5.2.1",
     "fast-xml-parser": "^5.11.1",
-    "multer": "2.4.0",
-    "nodemailer": "10.0.9",
+    "multer": "2.5.0",
+    "nodemailer": "10.6.2",
     "qrcode": "^1.5.4",
     "ws": "^8.21.1"
   }
