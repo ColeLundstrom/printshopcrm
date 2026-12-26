@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { parseCsv, importMapping, mapOrderRows, importPaymentState } from '../lib/csv.mjs'
-const rows = parseCsv(readFileSync(new URL('./fixtures/printavo-invoices.csv', import.meta.url), 'utf8'))
+const rows = parseCsv(readFileSync(new URL('./fixtures/import-presets/printavo-invoices.csv', import.meta.url), 'utf8'))
 test('the Printavo Quotes/Invoices export maps with no manual matching', () => {
   const { mapping } = importMapping(rows, 'orders')
   assert.equal(mapping.customer_name?.toLowerCase(), 'customer full name'); assert.equal(mapping.customer_email?.toLowerCase(), 'customer email')
