@@ -13,6 +13,7 @@ import { createPlatformSubscriptionEventProcessor } from './lib/platform-subscri
 import { retrievePlatformSubscription } from './lib/billing.mjs'
 import { readRasterHeader, MOCKUP_LIMITS } from './public/js/shared/raster-header.js'
 import { createCatalogMedia } from './lib/catalog-media.mjs'
+import { createCatalog, catalogLogins } from './lib/catalog.mjs'
 import { open as openFile } from 'node:fs/promises'
 import { createWithRetry, createResult } from './lib/api-retries.mjs'
 import { AGENT_SCOPES, requiredAgentScope } from './lib/agent-access.mjs'
@@ -152,6 +153,7 @@ const PORT = process.env.PORT || 3333
 const HOST = String(process.env.PSC_HOST || '').trim()
 const SECRET = process.env.PSC_SECRET || 'preview-secret-change-in-prod'
 const catalogMedia = createCatalogMedia({ secret: crypto.createHmac('sha256',SECRET).update('catalog-media-v1').digest('hex') })
+const catalog = createCatalog({ secret: crypto.createHmac('sha256',SECRET).update('catalog-v1').digest('hex') })
 // In production (multi-tenant), the share-link HMAC secret MUST be set. Booting with the in-repo
 // default would make every estimate/pay/proof/ticket token forgeable — refuse to start.
 if (process.env.PSC_AUTH === '1' && SECRET === 'preview-secret-change-in-prod') {
@@ -4800,6 +4802,38 @@ const catalogResponseLimit = (req,res,next) => {
   const timer = setTimeout(() => { res.destroy(); release() },30000)
   timer.unref?.(); res.once('finish',release); res.once('close',release)
   next()
+}
+/**
+ * Real garments for mockups, from the shop's S&S and SanMar logins. Names, colors, size charts and
+ * photos only: no price ever leaves these routes.
+ */
+const catalogRun = (scopeOf, loginsOf, what) => wrap(async (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store')
+  try {
+    const scope = scopeOf(req), creds = loginsOf(req)
+    if (what === 'photo') {
+      const { bytes, mime } = await catalog.photo({ scope, token: req.query.t })
+      if (req.aborted || res.destroyed) return
+      res.setHeader('Cache-Control', 'private, max-age=3600')
+      res.setHeader('Content-Type', mime); res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'")
+      return res.send(bytes)
+    }
+    if (what === 'status') return res.json({ ss: !!creds.ss, sanmar: !!creds.sanmar })
+    if (!creds.ss && !creds.sanmar) return res.status(422).json({ error: 'Connect S&S Activewear or SanMar to see their garments.', code: 'catalog_not_connected' })
+    if (what === 'search') return res.json(await catalog.search({ scope, creds, q: String(req.query.q || '') }))
+    res.json(await catalog.style({ scope, creds, supplier: req.params.supplier, id: req.params.id }))
+  } catch (error) {
+    if (req.aborted || res.destroyed) return
+    if (error.catalogSafe) return res.status(error.status).json({ error: error.message, code: error.code })
+    throw error
+  }
+})
+const shopLogins = (req) => catalogLogins(getSettings(), process.env, { sharedServer: !!req.tenant })
+for (const [path, what] of [['status', 'status'], ['search', 'search'], ['style/:supplier/:id', 'style'], ['photo', 'photo']]) {
+  app.get(`/api/garments/${path}`, catalogRun(catalogTenant, shopLogins, what))
+  // The free mockup maker on the website. Off unless the server's owner turns it on, and it only ever
+  // uses the login set aside for looking at garments, never a shop's.
+  app.get(`/api/embed/garments/${path}`, rateLimit({ max: what === 'photo' ? 400 : 60, keyFn: clientIp, message: 'That is a lot of lookups. Try again in a few minutes.' }), catalogRun(() => 'website', () => process.env.CATALOG_PUBLIC === '1' ? catalogLogins({}, process.env, { sharedServer: true }) : { ss: null, sanmar: null }, what))
 }
 app.get('/api/catalog/ss/products/:sku/media', wrap(async (req,res) => {
   res.setHeader('Cache-Control','private, no-store')

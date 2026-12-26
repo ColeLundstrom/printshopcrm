@@ -3,7 +3,8 @@ import { readBackground, removeBackground, cleanEdges, artBounds, crop, mainColo
 import { pack } from '../shared/packer.js'
 import { pngFromBands } from '../shared/pngstream.js'
 import { addPngDpi, canvasToPngBlob } from '../shared/dtftrim.js'
-import { GARMENTS, GARMENT_COLORS, drawGarment } from '../shared/garments.js'
+import { GARMENTS, CHECK_COLORS, drawPhoto } from '../shared/garments.js'
+import { garmentCatalog, garmentSearch } from '../shared/garment-picker.js'
 
 /**
  * Studio: one place for everything that happens to art between "here's our logo" and the press.
@@ -13,9 +14,10 @@ import { GARMENTS, GARMENT_COLORS, drawGarment } from '../shared/garments.js'
  */
 const MAX_PIXELS = 24e6
 const DPI = 300
+const catalog = garmentCatalog('/api/garments')
 let S = null, tabbing = 0, last = null
 const fresh = () => ({ tab: 'art', file: null, original: null, art: null, steps: [], bg: null, colors: [], faint: 0, interior: 0, cleared: false, widthIn: 10,
-  garment: 'tee', color: GARMENT_COLORS[1][1], spot: 'front', dx: 0, dy: 0, roll: [], width: 22, gap: 0.25, maxLen: 100, rotate: true, rate: 0, min: 0, job: null, dirty: false, busy: false })
+  garment: 'tee', item: null, colorway: 0, sides: {}, loading: 0, picking: false, measuring: false, color: CHECK_COLORS[1][1], spot: 'front', dx: 0, dy: 0, roll: [], width: 22, gap: 0.25, maxLen: 100, rotate: true, rate: 0, min: 0, job: null, dirty: false, busy: false })
 const toCanvas = (img) => { const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d').putImageData(new ImageData(img.data, img.width, img.height), 0, 0); return c }
 const r2 = (n) => Math.round(n * 100) / 100
 const spotWidth = () => { const p = GARMENTS[S.garment].spots[S.spot]; return r2(Math.min(p.w, p.h ? p.h * S.art.width / S.art.height : p.w)) }
@@ -141,32 +143,69 @@ function drawArt(stage) {
   const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(source(), 0, 0, c.width, c.height)
   stage.replaceChildren(c); wireDrop(stage, (f) => open(f[0]))
 }
+const isBack = () => !!GARMENTS[S.garment].spots[S.spot].back
+const side = () => S.sides[isBack() ? 'back' : 'front']
+const garmentName = () => S.item ? [S.item.brand, S.item.style, S.item.colors?.[S.colorway]?.name].filter(Boolean).join(' ') : ''
+/** The proof: the art at its real size on the real garment. With no garment picked, only the art. */
 function mockCanvas(W, H) {
-  const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d')
-  x.fillStyle = '#e9ecf1'; x.fillRect(0, 0, W, H)
-  const spot = GARMENTS[S.garment].spots[S.spot], { k, ox, oy } = drawGarment(x, S.garment, S.color, W, H, { back: spot.back })
-  const w = S.widthIn * k, h = heightIn() * k, cx = ox + (spot.x + S.dx) * k, top = oy + (spot.y + S.dy) * k - h / 2
-  x.imageSmoothingQuality = 'high'; x.drawImage(source(), cx - w / 2, top, w, h)
-  return { c, k }
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'), at = side()
+  if (!at) { x.fillStyle = S.color; x.fillRect(0, 0, W, H); const [w, h] = fit(S.art.width, S.art.height, W * 0.7, H * 0.7); x.imageSmoothingQuality = 'high'; x.drawImage(source(), (W - w) / 2, (H - h) / 2, w, h); return { c, k: 1 } }
+  const spot = GARMENTS[S.garment].spots[S.spot], p = drawPhoto(x, at.canvas, at.scale, W, H)
+  const w = S.widthIn * p.k, h = heightIn() * p.k; x.imageSmoothingQuality = 'high'
+  x.drawImage(source(), p.x + (spot.x + S.dx) * p.k - w / 2, p.y + (spot.y + S.dy) * p.k - h / 2, w, h)
+  return { c, ...p }
 }
+/** Load the side this print goes on, in the chosen color. A slow answer never replaces a newer choice. */
+async function loadSide() {
+  const mine = S, item = S.item, back = isBack(), key = back ? 'back' : 'front', cw = item?.colors?.[S.colorway]
+  if (!cw || S.sides[key]) return draw()
+  const turn = ++S.loading; draw()
+  let got = null, err = null
+  try { got = await catalog.side(item, cw, back) } catch (e) { err = e }
+  if (S !== mine || turn !== mine.loading) return
+  mine.loading = 0
+  if (got) { mine.sides[key] = got; mine.color = got.scale.hex || cw.hex || mine.color }
+  else toast(err ? err.message : `The supplier has no photo of the ${back ? 'back' : 'front'} in this color.`, true)
+  draw()
+}
+function pickGarment(item) {
+  const first = item.colors?.findIndex((c) => /^black$/i.test(c.name)) ?? 0, asked = String(S.job?.garment || '').toLowerCase()
+  const wanted = asked ? item.colors?.map((c, i) => [c.name.toLowerCase(), i]).filter(([n]) => asked.includes(n)).sort((a, b) => b[0].length - a[0].length)[0]?.[1] : undefined
+  Object.assign(S, { item, garment: item.type, colorway: wanted ?? Math.max(0, first), sides: item.sides || {}, picking: false, measuring: false, dx: 0, dy: 0, dirty: true })
+  if (!GARMENTS[S.garment].spots[S.spot]) S.spot = 'front'
+  if (S.art) S.widthIn = spotWidth()
+  if (S.sides.front) S.color = S.sides.front.scale.hex || S.color
+  loadSide()
+}
+function setColorway(i) { S.colorway = i; S.sides = {}; S.color = S.item.colors[i].hex || S.color; S.dirty = true; loadSide() }
 function drawMock(stage) {
-  const W = Math.max(300, stage.clientWidth), H = Math.min(640, Math.max(380, W * 0.86)), dpr = Math.min(2, devicePixelRatio || 1)
-  const { c, k } = mockCanvas(W * dpr, H * dpr); c.style.width = `${W}px`; c.style.height = `${H}px`; c.style.cursor = 'grab'; c.style.touchAction = 'none'; c.tabIndex = 0
-  c.setAttribute('role', 'img'); c.setAttribute('aria-label', 'Artwork on the garment at real size. Drag it, or use the arrow keys, to move it.')
-  c.onpointerdown = (e) => { c.setPointerCapture(e.pointerId); const x0 = e.clientX, y0 = e.clientY, dx = S.dx, dy = S.dy; let raf = 0
-    c.onpointermove = (m) => { S.dx = dx + (m.clientX - x0) * dpr / k; S.dy = dy + (m.clientY - y0) * dpr / k; S.dirty = true; cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { const n = mockCanvas(c.width, c.height).c; c.getContext('2d').drawImage(n, 0, 0) }) }
-    c.onpointerup = c.onpointercancel = () => { c.onpointermove = null } }
-  c.onkeydown = (e) => { const s = e.shiftKey ? 1 : 0.25, m = { ArrowLeft: [-s, 0], ArrowRight: [s, 0], ArrowUp: [0, -s], ArrowDown: [0, s] }[e.key]; if (!m) return; e.preventDefault(); S.dx += m[0]; S.dy += m[1]; c.getContext('2d').drawImage(mockCanvas(c.width, c.height).c, 0, 0) }
+  if (!side()) { stage.innerHTML = `<div class="st-drop" style="cursor:default"><strong>${S.loading ? 'Loading the photo…' : S.item && !S.picking ? 'No photo for this side' : 'Pick a real garment'}</strong><p>${S.loading ? esc(garmentName()) : S.item && !S.picking ? 'Choose another color, or print on the other side.' : 'Search S&amp;S Activewear and SanMar by style number. You get their photos, their colors, and your print at its real size.'}</p></div>`; return }
+  const W = Math.max(300, stage.clientWidth), H = Math.min(680, Math.max(380, W * 0.92)), dpr = Math.min(2, devicePixelRatio || 1)
+  const m = mockCanvas(W * dpr, H * dpr), { c, k } = m; c.style.width = `${W}px`; c.style.height = `${H}px`; c.style.cursor = S.measuring ? 'crosshair' : 'grab'; c.style.touchAction = 'none'; c.tabIndex = 0
+  c.setAttribute('role', 'img'); c.setAttribute('aria-label', S.measuring ? 'Drag a line straight across the body of the garment.' : `Artwork on ${garmentName() || 'the garment'} at real size. Drag it, or use the arrow keys, to move it.`)
+  const again = () => c.getContext('2d').drawImage(mockCanvas(c.width, c.height).c, 0, 0)
+  c.onpointerdown = (e) => {
+    c.setPointerCapture(e.pointerId); const x0 = e.clientX, y0 = e.clientY, dx = S.dx, dy = S.dy, ox = e.offsetX * dpr, oy = e.offsetY * dpr; let raf = 0, len = 0
+    c.onpointermove = (v) => {
+      if (S.measuring) { again(); len = Math.abs(v.clientX - x0) * dpr; const x = c.getContext('2d'); x.strokeStyle = '#0b63f6'; x.lineWidth = 3 * dpr; x.beginPath(); x.moveTo(ox, oy); x.lineTo(ox + (v.clientX - x0) * dpr, oy); x.stroke(); return }
+      S.dx = dx + (v.clientX - x0) * dpr / k; S.dy = dy + (v.clientY - y0) * dpr / k; S.dirty = true; cancelAnimationFrame(raf); raf = requestAnimationFrame(again)
+    }
+    c.onpointercancel = () => { c.onpointermove = null }
+    c.onpointerup = () => { c.onpointermove = null; if (!S.measuring) return; if (len > 40 * dpr) { const at = side().scale; at.ppi = len / m.f / at.width; at.sure = at.listed = true; at.byHand = true } S.measuring = false; draw() }
+  }
+  c.onkeydown = (e) => { const n = e.shiftKey ? 1 : 0.25, d = { ArrowLeft: [-n, 0], ArrowRight: [n, 0], ArrowUp: [0, -n], ArrowDown: [0, n] }[e.key]; if (!d) return; e.preventDefault(); S.dx += d[0]; S.dy += d[1]; S.dirty = true; again() }
   stage.replaceChildren(c); stage.ondrop = null
 }
 const verdict = () => { const v = check(); return `<section class="st-sec" aria-live="polite"><div class="st-verdict ${v.level}">${v.label}</div><ul class="st-lines">${v.lines.map((l) => `<li class="${l.level}"><svg viewBox="0 0 16 16" aria-hidden="true"><use href="#i-${ICON[l.level]}"></use></svg><span>${esc(l.text)}</span></li>`).join('')}</ul></section>` }
 const sizeBox = () => `<div class="st-two"><div class="field"><label for="st-w">Print width (in)</label><input class="input" id="st-w" type="number" min="0.5" max="60" step="0.25" value="${S.widthIn}"></div><div class="field"><label for="st-h">Height (in)</label><input class="input" id="st-h" type="number" min="0.5" max="100" step="0.25" value="${heightIn()}"></div></div>`
-const swatches = () => `<div class="st-row" role="group" aria-label="Garment color">${GARMENT_COLORS.map(([n, c]) => `<button type="button" class="st-sw" style="background:${c}" data-color="${c}" title="${n}" aria-label="${n}" aria-pressed="${c === S.color}"></button>`).join('')}<label class="btn ghost sm">Other<input type="color" class="sr-only" id="st-color" value="${S.color}"></label></div>`
+const swatches = () => S.item?.colors
+  ? `<p class="st-note" style="margin:0 0 var(--sp-4)">${esc(S.item.colors[S.colorway].name)}, one of ${S.item.colors.length} color${S.item.colors.length === 1 ? '' : 's'}</p><div class="st-row st-colors" role="group" aria-label="Garment color">${S.item.colors.map((c, i) => `<button type="button" class="st-sw" style="${c.hex ? `background:${c.hex}` : c.swatch ? `background:center/cover url('${esc(catalog.src(c.swatch))}')` : ''}" data-color="${i}" title="${esc(c.name)}" aria-label="${esc(c.name)}" aria-pressed="${i === S.colorway}"></button>`).join('')}</div>`
+  : S.item ? '' : `<div class="st-row" role="group" aria-label="Shirt color to check against">${CHECK_COLORS.map(([n, c]) => `<button type="button" class="st-sw" style="background:${c}" data-color="${c}" title="${n}" aria-label="${n}" aria-pressed="${c === S.color}"></button>`).join('')}<label class="btn ghost sm">Other<input type="color" class="sr-only" id="st-color" value="${S.color}"></label></div>`
 function wireSize() {
   $('#st-w').onchange = (e) => { S.widthIn = Math.min(60, Math.max(0.5, Number(e.target.value) || S.widthIn)); S.dirty = true; draw() }
   $('#st-h').onchange = (e) => { const h = Math.min(100, Math.max(0.5, Number(e.target.value) || heightIn())); S.widthIn = r2(h * S.art.width / S.art.height); S.dirty = true; draw() }
-  for (const b of $$('.st-sw')) b.onclick = () => { S.color = b.dataset.color; draw() }
-  $('#st-color').onchange = (e) => { S.color = e.target.value; draw() }
+  for (const b of $$('.st-sw')) b.onclick = () => { if (S.item?.colors) setColorway(+b.dataset.color); else { S.color = b.dataset.color; draw() } }
+  if ($('#st-color')) $('#st-color').onchange = (e) => { S.color = e.target.value; draw() }
 }
 function saveBox() {
   const opts = (S.jobs || []).slice(0, 200).map((j) => `<option value="${j.id}"${S.job?.id === j.id ? ' selected' : ''}>${esc([j.job_number, j.title].filter(Boolean).join(' · '))}</option>`).join('')
@@ -179,7 +218,7 @@ function wireSave() {
   $('#st-save').onclick = save
   $('#st-sheet').onclick = () => { addToRoll({ name: S.file.name, art: S.art, widthIn: S.widthIn, qty: Math.max(1, S.job?.pieces || 1) }); S.tab = 'roll'; draw(); toast('Added to the print sheet') }
   $('#st-dl').onclick = async () => download(await printFile(), `${base()}-${S.widthIn}x${heightIn()}in.png`)
-  $('#st-dlm').onclick = async () => download(await canvasToPngBlob(mockCanvas(1600, 1400).c), `${base()}-mockup.png`)
+  $('#st-dlm').onclick = async () => { if (!side()) { S.tab = 'mockup'; draw(); return toast('Pick a garment first.') } download(await canvasToPngBlob(mockCanvas(1600, 1400).c), `${base()}-mockup.png`) }
 }
 function sideArt() {
   $('#st-side').innerHTML = `${verdict()}
@@ -206,15 +245,29 @@ function sideArt() {
   wireSize(); wireSave()
 }
 function sideMock() {
-  const g = GARMENTS[S.garment]
-  $('#st-side').innerHTML = `<section class="st-sec"><h3>Garment</h3><div class="st-two"><div class="field"><label for="st-g">Type</label><select class="input" id="st-g">${Object.entries(GARMENTS).map(([k, v]) => `<option value="${k}"${k === S.garment ? ' selected' : ''}>${v.name}</option>`).join('')}</select></div>
-      <div class="field"><label for="st-spot">Where</label><select class="input" id="st-spot">${Object.entries(g.spots).map(([k, v]) => `<option value="${k}"${k === S.spot ? ' selected' : ''}>${v.name}</option>`).join('')}</select></div></div><div style="height:var(--sp-5)"></div>${swatches()}</section>
-    <section class="st-sec"><h3>Real size</h3>${sizeBox()}<p class="st-note">Drawn to scale on an adult large. Drag the art to move it. <button class="btn ghost sm" id="st-center">Center it</button></p></section>${verdict()}${saveBox()}
-    <p class="st-note">Need it on a real product photo? <a href="#/do/mockup" style="text-decoration:underline">Use your own photo</a>.</p>`
-  const place = () => { S.widthIn = spotWidth(); S.dx = S.dy = 0; S.dirty = true; draw() }
-  $('#st-g').onchange = (e) => { S.garment = e.target.value; S.spot = Object.keys(GARMENTS[S.garment].spots)[0]; place() }
-  $('#st-spot').onchange = (e) => { S.spot = e.target.value; place() }
+  const el = $('#st-side')
+  if (!S.item || S.picking) {
+    el.innerHTML = `<section class="st-sec" id="st-find"></section>${S.item ? '<button class="btn ghost" id="st-keep">Keep the one I had</button>' : saveBox()}`
+    const p = garmentSearch($('#st-find'), { catalog, start: S.item ? '' : S.job?.garment || '', connect: '<a href="#/welcome?step=distributors" style="text-decoration:underline">Connect a supplier</a>', say: (m) => toast(m, true),
+      onPick: (g) => pickGarment(g), onOwn: (photo, type) => pickGarment({ type, sides: { front: photo, back: photo } }) })
+    if ($('#st-keep')) $('#st-keep').onclick = () => { S.picking = false; draw() }; else wireSave()
+    if (!S.item && S.job?.garment) p.run()
+    return
+  }
+  const g = GARMENTS[S.garment], at = side(), sc = at?.scale
+  el.innerHTML = `<section class="st-sec"><h3>${esc([S.item.brand, S.item.style].filter(Boolean).join(' ') || 'Your photo')}</h3>${S.item.supplier ? `<p class="st-note" style="margin:0 0 var(--sp-5)">${esc(S.item.title)}<br>Photo from ${esc(S.item.supplier_name)}</p>` : ''}
+      <div class="field"><label for="st-spot">Where it prints</label><select class="input" id="st-spot">${Object.entries(g.spots).map(([k, v]) => `<option value="${k}"${k === S.spot ? ' selected' : ''}>${v.name}</option>`).join('')}</select></div><div style="height:var(--sp-5)"></div>${swatches()}
+      <div class="st-row" style="margin-top:var(--sp-5)"><button class="btn ghost sm" id="st-change">Change garment</button></div></section>
+    <section class="st-sec"><h3>Real size</h3>${sizeBox()}${sc ? `<p class="st-note">${sc.byHand ? `Scaled from your line, at ${sc.width}" across.` : sc.sure && sc.listed ? `Scaled to a size ${esc(sc.size)}, ${sc.width}" across on the supplier's size chart.` : `Size on the garment is an estimate, based on ${sc.width}" across. Measure it to be exact.`}</p>
+      <div class="st-two" style="margin-top:var(--sp-5)"><div class="field"><label for="st-bw">Body width (in)</label><input class="input" id="st-bw" type="number" min="3" max="45" step="0.25" value="${sc.width}"></div><div class="field" style="align-self:end"><button class="btn ghost" id="st-rule" aria-pressed="${S.measuring}">${S.measuring ? 'Drag across the body' : 'Measure it'}</button></div></div>` : ''}
+      <div class="st-row"><button class="btn ghost sm" id="st-center">Center the art</button></div></section>${verdict()}${saveBox()}`
+  $('#st-spot').onchange = (e) => { S.spot = e.target.value; S.widthIn = spotWidth(); S.dx = S.dy = 0; S.dirty = true; loadSide() }
+  $('#st-change').onclick = () => { S.picking = true; draw() }
   $('#st-center').onclick = () => { S.dx = S.dy = 0; draw() }
+  if (sc) {
+    $('#st-bw').onchange = (e) => { const w = Math.min(45, Math.max(3, Number(e.target.value) || sc.width)); sc.ppi *= sc.width / w; sc.width = w; sc.byHand = true; S.dirty = true; draw() }
+    $('#st-rule').onclick = () => { S.measuring = !S.measuring; draw() }
+  }
   wireSize(); wireSave()
 }
 
@@ -326,8 +379,8 @@ async function save() {
     if (S !== mine || mine.busy) return
     mine.busy = true; $('#st-side').inert = true
     const btn = $('#st-save'); btn.textContent = 'Saving…'
-    const art = mine.art, widthIn = mine.widthIn, name = base(), size = `${widthIn}x${heightIn()}in`, note = `${GARMENTS[mine.garment].name}, ${GARMENTS[mine.garment].spots[mine.spot].name}, ${widthIn}" wide`
-    const artCanvas = toCanvas(art), mock = mockCanvas(1600, 1400).c, sig = `${job.id}|${size}|${mine.garment}|${mine.spot}|${mine.color}|${mine.dx}|${mine.dy}`
+    const art = mine.art, widthIn = mine.widthIn, name = base(), size = `${widthIn}x${heightIn()}in`, note = side() ? `${garmentName() || GARMENTS[mine.garment].name}, ${GARMENTS[mine.garment].spots[mine.spot].name}, ${widthIn}" wide${mine.item.supplier ? `. Photo from ${mine.item.supplier_name}.` : ''}` : `Artwork only, ${widthIn}" wide`
+    const artCanvas = toCanvas(art), mock = mockCanvas(1600, 1400).c, sig = `${job.id}|${size}|${mine.garment}|${side() ? [mine.item.supplier, mine.item.id, mine.colorway, side().scale.ppi].join('/') : 'art'}|${mine.spot}|${mine.color}|${mine.dx}|${mine.dy}`
     try {
       const proof = new File([await canvasToPngBlob(mock)], `${name}-mockup.png`, { type: 'image/png' })
       const print = new File([await addPngDpi(await canvasToPngBlob(artCanvas), art.width / widthIn)], `${name}-${size}.png`, { type: 'image/png' })
@@ -342,6 +395,8 @@ async function save() {
       mine.dirty = false; mine.busy = false; toast('Proof and print file saved. Send the proof when you are ready.'); if (S === mine && location.hash.startsWith('#/studio')) go(`/jobs/${job.id}`)
     } catch (e) { toast(mine.sent === sig ? `The proof is saved, but the print file is not: ${e.message} Press save again to finish.` : e.message, true) } finally { mine.busy = false; if ($('#st-side')) $('#st-side').inert = false; if (S === mine) draw() }
   }
+  if (S.loading) return toast('The garment photo is still loading. One moment.')
+  if (!side() && !mine.sent) warn.push('No garment photo is picked, so the proof will show only the art.')
   if (v.level === 'stop') warn.push(v.lines.filter((l) => l.level === 'stop').map((l) => l.text).join('. ') + '.')
   if (job.art_approved_at) warn.push('The customer already approved the art on this job. Saving new art means they need to approve it again.')
   if (warn.length) confirmModal('Save it anyway?', warn.join(' '), run, 'Save anyway'); else run()

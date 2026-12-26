@@ -26,7 +26,7 @@ export async function connectionRows() {
     { key: 'payments', name: 'Card payments', why: 'Stripe or Authorize.net. Customers pay deposits and balances from the invoice, straight to your account.', href: '#/payments', must: true, saved: !!pay?.ready,
       ...(pay?.provider === 'authorize_net' ? { test: async () => { await api.post('/api/payments/test-authorize', {}); return 'Authorize.net answered.' } } : { note: 'Make one small test payment to be sure.' }) },
     { key: 'sms', name: 'Texting', why: 'Two-way texts from your own Twilio number.', href: '#/welcome?step=sms', saved: !!s.twilio_sid, note: 'Send yourself a test text from its settings.' },
-    { key: 'distributors', name: 'Blank suppliers', why: 'Live S&S and SanMar prices in your quotes, and purchase orders sent for you.', href: '#/welcome?step=distributors', saved: !!(s.ss_api_key_set || s.sanmar_user),
+    { key: 'distributors', name: 'Blank suppliers', why: 'Real S&S and SanMar garments in your mockups, live prices in your quotes, and purchase orders sent for you.', href: '#/welcome?step=distributors', saved: !!(s.ss_api_key_set || s.sanmar_user),
       test: async () => { const r = await api.post('/api/suppliers/test', {}); if (!r.ok) throw new Error(r.reason || ''); return 'Live prices are coming through.' } },
     { key: 'drive', name: 'Google Drive', why: 'Keeps artwork in a Drive you own.', href: '#/welcome?step=drive', ok: !!(drive?.connected || s.gdrive_connected) },
     { key: 'ai', name: 'AI helper', why: 'Drafts estimates from messages and answers website chat. Everything works without it.', href: '#/welcome?step=ai', saved: !!s.ai_api_key_set,

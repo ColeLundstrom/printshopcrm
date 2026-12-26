@@ -57,7 +57,7 @@ VPS.
 
 |  |  |
 |---|---|
-| ![Studio](docs/img/studio.png) **Studio** — check, clean, mock up and gang the art | ![Run Next](docs/img/run-next.png) **Run Next** — what can print now, and what the rest is waiting for |
+| ![Studio](docs/img/studio.png) **Studio** — check and clean the art, then mock it up and gang it | ![Run Next](docs/img/run-next.png) **Run Next** — what can print now, and what the rest is waiting for |
 | ![Dashboard](docs/img/dashboard.png) **Home** — what needs you today | ![Job board](docs/img/job-board.png) **Job board** — drag-to-move production kanban |
 | ![Profitability](docs/img/profitability.png) **Profitability** — every job, costed | ![Capacity](docs/img/capacity.png) **Capacity** — can you actually hit that date? |
 
@@ -129,7 +129,7 @@ Read the [core readiness and remaining gaps](docs/CORE-READINESS.md) before eval
 - One customer portal link per customer: their quotes to approve, proofs to sign off, invoices to pay and jobs in production on one page, without a login ([details](docs/CUSTOMER-PORTAL.md))
 
 **Production**
-- Studio: drop customer art, get a plain-words print check, remove a flat background, see it on a garment at real size, pack a roll and export it at true 300 DPI, then save the proof and print file to the job. Runs in the browser; nothing uploads until you save
+- Studio: drop customer art, get a plain-words print check, remove a flat background, see it at real size on a real S&S or SanMar garment from your own supplier account, pack a roll and export it at true 300 DPI, then save the proof and print file to the job. Runs in the browser; nothing uploads until you save
 - Run Next: the jobs cleared to print, in order, with matching garments together when dates allow, and the one thing every other job is waiting for
 - Drag-to-move job board (pointer-based, works on touch) with rush/late/unpaid/assignee filters
 - Shop TV: a full-screen live wallboard for the screen over the presses — pieces on the floor, due today, late, proofs out, every job by stage — repainting as cards move. Revenue appears only for managers

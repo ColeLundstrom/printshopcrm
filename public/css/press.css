@@ -88,6 +88,14 @@ table.tbl th { text-transform: none; letter-spacing: 0; font-size: var(--fs-2xs)
 .st-inks span { width: 26px; height: 26px; border-radius: 6px; border: 1px solid var(--line-2); }
 .st-sw { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line-2); cursor: pointer; padding: 0; }
 .st-sw[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 2px; }
+.st-colors { max-height: 210px; overflow: auto; padding: 4px; }
+.gp-f label, .gp-own label:not(.btn) { display: block; font-size: var(--fs-sm); font-weight: 600; margin-bottom: var(--sp-3); }
+.gp-r { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-4); } .gp-m { font-size: var(--fs-sm); color: var(--txt-2); margin: var(--sp-4) 0; line-height: 1.5; } .gp-m:empty { display: none; }
+.gp-list { display: grid; gap: var(--sp-2); max-height: 430px; overflow: auto; margin-top: var(--sp-4); }
+.gp-i { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: var(--sp-5); align-items: center; width: 100%; padding: var(--sp-3); border: 1px solid transparent; border-radius: 10px; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.gp-i:hover { background: var(--bg-2); } .gp-i img, .gp-i i { width: 56px; height: 56px; object-fit: contain; background: #fff; border-radius: 8px; border: 1px solid var(--line); }
+.gp-i b, .gp-i small { display: block; overflow-wrap: anywhere; } .gp-i small { color: var(--txt-2); font-size: var(--fs-2xs); line-height: 1.4; }
+.gp-own { margin-top: var(--sp-6); border-top: 1px solid var(--line); padding-top: var(--sp-5); font-size: var(--fs-sm); } .gp-own summary { cursor: pointer; font-weight: 600; min-height: 28px; } .gp-own .input { margin-bottom: var(--sp-4); } .gp-own summary + label { margin-top: var(--sp-4); }
 .st-items { display: grid; gap: var(--sp-4); margin-bottom: var(--sp-5); }
 .st-item { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: var(--sp-4); align-items: center; }
 .st-item img { width: 48px; height: 48px; object-fit: contain; border-radius: 8px; background: #8b93a1; }
