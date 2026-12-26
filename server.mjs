@@ -1,7 +1,8 @@
 import { usageEligible, USAGE_KINDS } from './lib/usage.mjs'
 import { contactSearchFilter } from './lib/contact-filters.mjs'
 import { normalizeLocationItem } from './public/js/shared/location-pricing.js'
-import { withImportCheckpoints, shutdownImportCheckpoints } from './lib/import-checkpoints.mjs'
+import { createHealthWriter } from './lib/health-write.mjs'
+import { withImportCheckpoints, shutdownImportCheckpoints, importCheckpointActive } from './lib/import-checkpoints.mjs'
 import { postalPatch, postalDefaults, postalAddress } from './lib/addresses.mjs'
 import { paymentTerm, paymentDueDate } from './lib/payment-terms.mjs'
 import { publicProofDecision } from './lib/proof-decision.mjs'
@@ -1403,11 +1404,14 @@ const BUILD_ID = (() => {
   return { version, release: basename(dir), started_at: new Date().toISOString() }
 })()
 
-app.get('/health', (req, res) => {
+// This route precedes tenant selection. Only the default DB write is shared.
+// Strict/degraded responses and build identity are evaluated for every request.
+const healthWrite = createHealthWriter()
+app.get('/health', async (req, res) => {
   // A WRITE probe, not `SELECT 1`. On a full disk reads keep working while every write fails, so
   // the old read-only check answered {"ok":true} 200 while the shop could not save anything —
   // and this is the signal deploy/ship.sh polls to decide whether to roll back a release.
-  const w = canWrite()
+  const w = await healthWrite(() => canWrite(), importCheckpointActive(db))
   if (!w.ok) {
     console.error('health:', w.detail)
     return res.status(503).json({ ok: false, error: w.error })
@@ -7283,7 +7287,7 @@ app.post('/api/import/orders', uploadMem.single('file'), reTenant, requireRole('
   let lastCheckpointAt = 0
   const traceLargeImport = diagnostic && grouped.length >= 9000
   const traceImport = (stage, index) => {
-    if (traceLargeImport) console.log('[import-progress]', JSON.stringify({ stage, index, total: grouped.length }))
+    if (traceLargeImport) console.log('[import-progress]', JSON.stringify({ stage, index, total: grouped.length, at: Date.now() }))
   }
   const writeBatches = async checkpoint => {
     for (let i = 0; i < grouped.length;) {
