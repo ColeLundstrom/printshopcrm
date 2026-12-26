@@ -26,5 +26,13 @@ test('a file imported by an older version is still a duplicate after the upgrade
     const tag = createHash('sha1').update(csv).digest('hex').slice(0, 12)
     db.prepare("UPDATE estimates SET source_ref=? WHERE source_ref='5001'").run(`csv:${tag}:0`); db.prepare("UPDATE estimates SET source_ref=? WHERE source_ref='5002'").run(`csv:${tag}:1`)
     const again = await send(); assert.equal(again.imported, 0); assert.equal(again.skipped_duplicates, 2); assert.equal(owed(), 1100)
+    // Cut off partway on the old version: rows sharing a number, and a row with none. The rest must arrive.
+    const cut = 'Date,Num,Customer,Amount,Balance,Status\n01/05/2026,7001,Partial A,200.00,200.00,Unpaid\n01/05/2026,7001,Partial A,50.00,50.00,Unpaid\n01/06/2026,,Partial B,70.00,70.00,Unpaid\n01/07/2026,7003,Partial C,30.00,30.00,Unpaid\n'
+    const cutTag = createHash('sha1').update(cut).digest('hex').slice(0, 12), post = async () => (await fetch(base + '/api/import/orders', { method: 'POST', headers: { cookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ text: cut, status_policy: 'strict' }) })).json()
+    const cid = Number(db.prepare("INSERT INTO contacts(name) VALUES('Partial A')").run().lastInsertRowid), eid = Number(db.prepare("INSERT INTO estimates(contact_id,estimate_number,status,total,source_ref) VALUES(?,'EST-CUT','approved',200,?)").run(cid, `csv:${cutTag}:0`).lastInsertRowid)
+    db.prepare("INSERT INTO invoices(estimate_id,contact_id,invoice_number,status,amount_due,amount_paid) VALUES(?,?,'INV-CUT','unpaid',200,0)").run(eid, cid)
+    const due = () => db.prepare("SELECT ROUND(SUM(i.amount_due-i.amount_paid),2) v FROM invoices i JOIN contacts c ON c.id=i.contact_id WHERE c.name LIKE 'Partial%'").get().v
+    const rest = await post(); assert.equal(rest.imported, 3, JSON.stringify(rest)); assert.equal(rest.skipped_duplicates, 1); assert.equal(due(), 350)
+    assert.equal((await post()).imported, 0); assert.equal(due(), 350)
   } finally { db?.close(); await server.close(); rmSync(temp, { recursive: true, force: true, maxRetries: 5 }) }
 })

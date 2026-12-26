@@ -77,7 +77,7 @@ import { isScreenPrintMethod } from './public/js/shared/capacity-scope.js'
 import { reorderRadar, snoozeReorder, unsnoozeReorder } from './lib/reorder.mjs'
 import { estimateTermsIn, commercialEstimateChanged, invalidateEstimateApproval, recordEstimateApproval, estimateApprovalHistory, latestAcceptedEstimate, assertEstimateRevision } from './lib/estimate-approvals.mjs'
 import { qrSvg } from './lib/qr.mjs'
-import { parseCsv, mapContactRow, detectColumns, mapOrderRows, summarizeImport, interruptedImportReport, strictImportStatus, importOrderStatus, importPaymentState, importMapping, applyImportMapping } from './lib/csv.mjs'
+import { parseCsv, mapContactRow, detectColumns, mapOrderRows, summarizeImport, interruptedImportReport, strictImportStatus, importOrderStatus, importPaymentState, importMapping, isLateNumberHeader, applyImportMapping } from './lib/csv.mjs'
 import { writeContactImport } from './lib/contact-import.mjs'
 import { quoteScreenPrint, pricingMatrix, embroideryMatrix, dtfMatrix } from './public/js/shared/pricing.js'
 import { isCurrencyCode, isLocale } from './public/js/shared/format.js'
@@ -7057,8 +7057,10 @@ app.post('/api/import/orders', uploadMem.single('file'), reTenant, requireRole('
   if (!text.trim()) return res.status(400).json({ error: 'Upload a CSV file or paste the rows.' })
   let rows = parseCsv(text)
   if (!rows.length) return res.status(400).json({ error: 'No rows found — is the first line the column headers?' })
+  let numberHeader = null
   try {
     const info = importMapping(rows, 'orders', req.body?.mapping)
+    numberHeader = info.mapping.order_number
     if (req.body?.mapping_only === true || req.body?.mapping_only === 'true') return res.json(info)
     rows = applyImportMapping(rows, 'orders', req.body?.mapping)
   } catch (e) { return res.status(400).json({ error: e.message }) }
@@ -7071,7 +7073,12 @@ app.post('/api/import/orders', uploadMem.single('file'), reTenant, requireRole('
   // order previewed as "3 orders — $1,900 of history" and then wrote one $1,000 invoice.
   // Fold ONCE. The commit path used to group the file a second time further down and throw this
   // copy away, which on a 60,000-row export is a second full pass for nothing.
-  mapped.orders.forEach((o, i) => { o._row = i })
+  // A file first imported before 2.0 whose number column was not recognised then was recorded one
+  // row at a time under the file's own identity. Read it exactly that way again: whatever already
+  // arrived is skipped, whatever an interruption left behind is added, and nothing is owed twice.
+  const fileTag = crypto.createHash('sha1').update(text).digest('hex').slice(0, 12)
+  if (numberHeader && isLateNumberHeader(numberHeader) && get("SELECT id FROM estimates WHERE source_ref LIKE ? LIMIT 1", `csv:${fileTag}:%`))
+    for (const o of mapped.orders) o.order_number = null
   const grouped = groupImportedOrders(mapped.orders)
   const strict = req.body?.status_policy === 'strict'
   // The export's own status decides how much of the graph gets written (importOrderStatus).
@@ -7117,7 +7124,6 @@ app.post('/api/import/orders', uploadMem.single('file'), reTenant, requireRole('
   // A content hash of the file plus the row's position gives those rows an identity. It is
   // deliberately per-FILE: two different exports that happen to contain the same order both
   // import, exactly as today, because refusing data the shop meant to add is the worse error.
-  const fileTag = crypto.createHash('sha1').update(text).digest('hex').slice(0, 12)
   /**
    * Write the import in batches, handing the event loop back between them.
    *
@@ -7144,10 +7150,6 @@ app.post('/api/import/orders', uploadMem.single('file'), reTenant, requireRole('
     // discarded the whole order as a "duplicate".)
     const ref = o.order_number ? String(o.order_number).slice(0, 120) : `csv:${fileTag}:${rowIndex}`
     if (get('SELECT id FROM estimates WHERE source_ref = ?', ref)) { skippedDupes++; return }
-    // A file brought in by a version that did not recognise its number column was recorded by row.
-    // The same file must still be a duplicate now that the number is read, or its unpaid invoices
-    // are raised, and owed, twice.
-    if (o.order_number && o._lines.some((l) => l._row != null && get('SELECT id FROM estimates WHERE source_ref = ?', `csv:${fileTag}:${l._row}`))) { skippedDupes++; return }
     const state = stateOf(o), kind = state.kind
     // A cancelled, voided or refunded order is not money the shop received, nor money it is owed.
     if (kind === 'cancelled') { skippedCancelled++; return }
