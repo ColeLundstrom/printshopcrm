@@ -14,11 +14,11 @@ export function guessKind(headers) {
   const h = headers.map((x) => String(x).replace(/^\uFEFF/, '').trim().toLowerCase().replace(/_/g, ' '))
   const has = (re) => h.some((x) => re.test(x))
   // An order file names an order and says something about it: an amount, a balance, a count or a status.
-  const number = has(/^num$|^(invoice|order|quote|estimate|job|visual)( ?(#|id|no\.?|num|number))$/), about = has(/total$|^amount( (paid|due|outstanding))?$|balance$|status$|^qty$|quantity$/)
+  const number = has(/^num$|^(invoice|order|quote|estimate|job|visual|txn|transaction)( ?(#|id|no\.?|num|number))$/), about = has(/total$|^amount( (paid|due|outstanding))?$|balance$|status$|^qty$|quantity$/)
   const lines = has(/^(customer|client|company|bill to)( name)?$/) && has(/^qty$|quantity$/) && has(/total$|price$|^amount$/)
-  const payments = KNOWN[0], products = KNOWN[1]
+  const shopify = has(/^financial status$/) && has(/^lineitem /), payments = KNOWN[0], products = KNOWN[1]
   if (has(payments[1])) return { kind: 'skip', why: payments[2] }
-  if ((number && about) || lines) return { kind: 'orders' }
+  if (shopify || (number && about) || lines) return { kind: 'orders' }
   if (has(products[1])) return { kind: 'skip', why: products[2] }
   return { kind: 'contacts' }
 }

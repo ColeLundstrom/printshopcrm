@@ -7071,6 +7071,7 @@ app.post('/api/import/orders', uploadMem.single('file'), reTenant, requireRole('
   // order previewed as "3 orders — $1,900 of history" and then wrote one $1,000 invoice.
   // Fold ONCE. The commit path used to group the file a second time further down and throw this
   // copy away, which on a 60,000-row export is a second full pass for nothing.
+  mapped.orders.forEach((o, i) => { o._row = i })
   const grouped = groupImportedOrders(mapped.orders)
   const strict = req.body?.status_policy === 'strict'
   // The export's own status decides how much of the graph gets written (importOrderStatus).
@@ -7143,6 +7144,10 @@ app.post('/api/import/orders', uploadMem.single('file'), reTenant, requireRole('
     // discarded the whole order as a "duplicate".)
     const ref = o.order_number ? String(o.order_number).slice(0, 120) : `csv:${fileTag}:${rowIndex}`
     if (get('SELECT id FROM estimates WHERE source_ref = ?', ref)) { skippedDupes++; return }
+    // A file brought in by a version that did not recognise its number column was recorded by row.
+    // The same file must still be a duplicate now that the number is read, or its unpaid invoices
+    // are raised, and owed, twice.
+    if (o.order_number && o._lines.some((l) => l._row != null && get('SELECT id FROM estimates WHERE source_ref = ?', `csv:${fileTag}:${l._row}`))) { skippedDupes++; return }
     const state = stateOf(o), kind = state.kind
     // A cancelled, voided or refunded order is not money the shop received, nor money it is owed.
     if (kind === 'cancelled') { skippedCancelled++; return }

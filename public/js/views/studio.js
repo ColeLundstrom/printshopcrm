@@ -13,7 +13,7 @@ import { GARMENTS, GARMENT_COLORS, drawGarment } from '../shared/garments.js'
  */
 const MAX_PIXELS = 24e6
 const DPI = 300
-let S = null
+let S = null, tabbing = 0, last = null
 const fresh = () => ({ tab: 'art', file: null, original: null, art: null, steps: [], bg: null, colors: [], faint: 0, interior: 0, cleared: false, widthIn: 10,
   garment: 'tee', color: GARMENT_COLORS[1][1], spot: 'front', dx: 0, dy: 0, roll: [], width: 22, gap: 0.25, maxLen: 100, rotate: true, rate: 0, min: 0, job: null, dirty: false, busy: false })
 const toCanvas = (img) => { const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d').putImageData(new ImageData(img.data, img.width, img.height), 0, 0); return c }
@@ -31,6 +31,9 @@ export async function studioView() {
       <div class="st-tabs" role="tablist" aria-label="Studio">${[['art', 'Artwork'], ['mockup', 'On the garment'], ['roll', 'Print sheet']].map(([k, n]) => `<button type="button" role="tab" id="st-t-${k}" data-tab="${k}" aria-controls="st-stage" aria-selected="${k === 'art'}">${n}</button>`).join('')}</div>
       <div class="st-stage" id="st-stage" role="tabpanel" aria-labelledby="st-t-art"></div></div>
     <aside class="st-side" id="st-side" aria-label="Tools"></aside></div>`
+  $('.st').addEventListener('keydown', (e) => { tabbing = e.key === 'Tab' ? (e.shiftKey ? -1 : 1) : 0 }, true)
+  $('.st').addEventListener('pointerdown', () => { tabbing = 0 }, true)
+  $('.st').addEventListener('focusin', (e) => { last = e.target })
   const tabs = $$('.st-tabs button')
   for (const [i, b] of tabs.entries()) {
     b.onclick = () => { if (S.busy) return; S.tab = b.dataset.tab; draw() }
@@ -68,6 +71,7 @@ async function open(file) {
     const d = x.getImageData(0, 0, w, h), art = { width: w, height: h, data: d.data }
     if (S !== mine) return
     if (!artBounds(art)) throw new Error('That file is completely empty.')
+    if (S.busy) throw new Error('Wait for the save to finish, then open that file.')
     Object.assign(S, { file, original: art, art, steps: [], interior: 0, cleared: false, sent: null, dirty: true, dx: 0, dy: 0, tab: 'art' })
     S.widthIn = S.originalWidth = Math.min(spotWidth(), 12)
     inspect(); draw()
@@ -105,8 +109,12 @@ const source = () => (S.preview ||= toCanvas(S.art))
 function draw() {
   if (!$('#st-stage')) return
   // The tools panel is redrawn after every change. Put the keyboard back where it was.
-  const f = document.activeElement, key = f?.closest?.('.st') && (f.id ? `#${f.id}` : ['color', 'w', 'q', 'x'].map((k) => f.dataset?.[k] && `[data-${k}="${f.dataset[k]}"]`).find(Boolean))
+  // A number box reports its change while focus is already in the air, so remember who had it.
+  const f = document.activeElement === document.body && tabbing && last?.isConnected ? last : document.activeElement, key = f?.closest?.('.st') && (f.id ? `#${f.id}` : ['color', 'w', 'q', 'x'].map((k) => f.dataset?.[k] && `[data-${k}="${f.dataset[k]}"]`).find(Boolean))
+  // Tab out of a number box fires its change before focus lands, so finish that move after the redraw.
+  const all = () => $$('#st-side input, #st-side select, #st-side button:not([disabled]), #st-side a'), next = tabbing && key ? all().indexOf(f) + tabbing : -1
   paintScreen()
+  if (next >= 0) { const at = all()[next]; tabbing = 0; setTimeout(() => (at && document.contains(at) ? at : $(key))?.focus({ preventScroll: true })); return }
   if (key && !document.contains(f)) ($(key) || $('#st-side button:not([disabled]), #st-side input'))?.focus({ preventScroll: true })
 }
 function paintScreen() {
@@ -306,29 +314,33 @@ const base = () => (S.file?.name || 'art').replace(/\.[^.]+$/, '').replace(/[^\w
 const printFile = async () => addPngDpi(await canvasToPngBlob(source()), S.art.width / S.widthIn)
 function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000) }
 /**
- * Both files are built before anything is sent, so the proof and the print file are always the same
- * art. The print file goes first because it is the one that can be refused; if the second send
- * fails, trying again sends only what is missing.
+ * Everything the save needs is copied before the first wait, so nothing that happens on screen can
+ * mix two designs. The proof goes first because saving it is what clears an old approval: if the
+ * print file is then refused, the job is safely waiting on a proof, never printable with art nobody
+ * approved. Trying again sends only the print file, unless the art or its size has changed since.
  */
 async function save() {
   if (!S.job || S.busy) return
   const mine = S, job = S.job, v = check(), warn = []
   const run = async () => {
+    if (S !== mine || mine.busy) return
     mine.busy = true; $('#st-side').inert = true
     const btn = $('#st-save'); btn.textContent = 'Saving…'
+    const art = mine.art, widthIn = mine.widthIn, name = base(), size = `${widthIn}x${heightIn()}in`, note = `${GARMENTS[mine.garment].name}, ${GARMENTS[mine.garment].spots[mine.spot].name}, ${widthIn}" wide`
+    const artCanvas = toCanvas(art), mock = mockCanvas(1600, 1400).c, sig = `${job.id}|${size}|${mine.garment}|${mine.spot}|${mine.color}|${mine.dx}|${mine.dy}`
     try {
-      const name = base(), size = `${mine.widthIn}x${heightIn()}in`, note = `${GARMENTS[mine.garment].name}, ${GARMENTS[mine.garment].spots[mine.spot].name}, ${mine.widthIn}" wide`
-      const print = new File([await printFile()], `${name}-${size}.png`, { type: 'image/png' }), proof = new File([await canvasToPngBlob(mockCanvas(1600, 1400).c)], `${name}-mockup.png`, { type: 'image/png' })
+      const proof = new File([await canvasToPngBlob(mock)], `${name}-mockup.png`, { type: 'image/png' })
+      const print = new File([await addPngDpi(await canvasToPngBlob(artCanvas), art.width / widthIn)], `${name}-${size}.png`, { type: 'image/png' })
       if (print.size > 40 * 1024 * 1024) throw new Error('This print file is over 40 MB, which is more than a job can store. Download it instead, or use a smaller file.')
-      if (mine.sent !== job.id) {
-        const state = await api.get(`/api/jobs/${job.id}/art-production`), pf = new FormData()
-        pf.append('role', 'production'); pf.append('revision', String(state.revision ?? '')); pf.append('file', print)
-        await api.req('POST', `/api/jobs/${job.id}/art-assets`, pf); mine.sent = job.id
+      if (mine.sent !== sig) {
+        const fd = new FormData(); fd.append('file', proof); fd.append('notes', note)
+        await api.req('POST', `/api/jobs/${job.id}/art`, fd); mine.sent = sig; job.art_approved_at = null
       }
-      const fd = new FormData(); fd.append('file', proof); fd.append('notes', note)
-      await api.req('POST', `/api/jobs/${job.id}/art`, fd)
+      const state = await api.get(`/api/jobs/${job.id}/art-production`), pf = new FormData()
+      pf.append('role', 'production'); pf.append('revision', String(state.revision ?? '')); pf.append('file', print)
+      await api.req('POST', `/api/jobs/${job.id}/art-assets`, pf)
       mine.dirty = false; mine.busy = false; toast('Proof and print file saved. Send the proof when you are ready.'); if (S === mine && location.hash.startsWith('#/studio')) go(`/jobs/${job.id}`)
-    } catch (e) { toast(mine.sent === job.id ? `The print file is saved, but the proof is not: ${e.message} Press save again to finish.` : e.message, true) } finally { mine.busy = false; if ($('#st-side')) $('#st-side').inert = false; if (S === mine) draw() }
+    } catch (e) { toast(mine.sent === sig ? `The proof is saved, but the print file is not: ${e.message} Press save again to finish.` : e.message, true) } finally { mine.busy = false; if ($('#st-side')) $('#st-side').inert = false; if (S === mine) draw() }
   }
   if (v.level === 'stop') warn.push(v.lines.filter((l) => l.level === 'stop').map((l) => l.text).join('. ') + '.')
   if (job.art_approved_at) warn.push('The customer already approved the art on this job. Saving new art means they need to approve it again.')
