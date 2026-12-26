@@ -3350,26 +3350,50 @@ try {
 
     // Poll /health as fast as it will answer for as long as the import runs. This counts what a
     // second shop — or a load balancer — actually gets served while the first one imports.
-    const lat = []
+    const lat = [], failedProbes = []
+    const startLog = serverLog.length
     let polling = true, healthFailures = 0
     const probe = (async () => {
       while (polling) {
-        const t = Date.now()
-        try { const r=await fetch(`${BASE}/health`); const body=await r.json(); if(r.status!==200 || !body.ok)healthFailures++ } catch { healthFailures++ }
-        lat.push(Date.now() - t)
+        const t = performance.now()
+        let problem
+        try {
+          const r = await fetch(`${BASE}/health`)
+          const body = await r.json()
+          if (r.status !== 200 || !body.ok) problem = { status: r.status, error: body.error || 'missing ok' }
+        } catch (error) {
+          problem = { name: error.name, message: error.message, cause: error.cause?.code || error.cause?.message }
+        }
+        const ms = performance.now() - t
+        if (problem) {
+          healthFailures++
+          if (failedProbes.length < 5) failedProbes.push({ ms: Math.round(ms), ...problem })
+        }
+        lat.push(ms)
       }
     })()
 
     const form = new FormData()
     form.append('file', new Blob([big], { type: 'text/csv' }), 'history.csv')
-    const t0 = Date.now()
+    const t0 = performance.now()
     const up = await longUpload('/api/import/orders', form)
-    const wall = Date.now() - t0
+    const wall = Math.round(performance.now() - t0)
     polling = false
     await probe
     const body = await up.json().catch(() => ({}))
     const worst = Math.max(...lat)
-    for (const line of serverLog.split('\n').filter(l=>l.startsWith('[import-diagnostics]')).slice(-8)) console.log('  '+line)
+    const engine = new DatabaseSync(':memory:')
+    console.log('  [import-runtime]', JSON.stringify({ platform: process.platform, node: process.version, sqlite: engine.prepare('SELECT sqlite_version() AS version').get().version }))
+    engine.close()
+    const importLog = serverLog.slice(startLog).split('\n')
+    const checkpointEvents = importLog.filter(l => l.startsWith('[import-checkpoints]')).flatMap(l => {
+      try { return [JSON.parse(l.slice('[import-checkpoints] '.length))] } catch { return [] }
+    })
+    const checkpoints = checkpointEvents.filter(e => e.event === 'checkpoint')
+    const noteworthy = checkpointEvents.filter(e => e.event !== 'checkpoint' || e.durationMs >= 500)
+    console.log('  [import-checkpoint-summary]', JSON.stringify({ completed: checkpoints.length, max_ms: Math.round(Math.max(0, ...checkpoints.map(e => e.durationMs || 0))), events: noteworthy.slice(-12) }))
+    if (failedProbes.length) console.log('  [import-health-failures]', JSON.stringify(failedProbes))
+    for (const line of importLog.filter(l => l.startsWith('[import-diagnostics]')).slice(-8)) console.log('  '+line)
 
     chk('a 9,000-order export imports', String(body.imported), '^9000$')
     chk('…and every concurrent health probe succeeds', String(healthFailures), '^0$')
@@ -3412,7 +3436,7 @@ try {
     chk(`…while the app keeps answering other requests (${lat.length} health probes served in ${wall}ms, was 3)`,
       String(lat.length >= 10), '^true$')
     // Before the fix the worst wait WAS the whole import: 2601ms measured here, 112ms after.
-    chk(`…and nobody waits the length of the import for a page (worst ${worst}ms, was ${wall}ms)`,
+    chk(`…and nobody waits the length of the import for a page (worst ${Math.round(worst)}ms, was ${wall}ms)`,
       String(worst < 1500), '^true$')
 
     // The half we traded whole-file atomicity for: batches that landed stay landed, and the same

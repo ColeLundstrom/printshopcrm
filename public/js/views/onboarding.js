@@ -363,7 +363,7 @@ function panel(key) {
   if (key === 'import') return `<div class="ob-head"><h2>◉ Bring your customers over</h2>
       <p>Don't start from scratch. Export your customer list from Printavo, shopVOX, DecoNetwork, QuickBooks, or a spreadsheet, and import it here — we match the columns and skip anyone already in. Review a small sample before importing your full customer list.</p></div>
     <div id="ob-form" class="ob-form" style="align-items:flex-start">
-      <div class="wrap-row"><button class="btn" id="ob-import">Import customers</button><button class="btn ghost" id="ob-import-orders">Import order history</button></div><p class="ob-hint">CSV exports only. Review the preview before importing. PDFs, artwork, and mailbox archives need a separate migration.</p>
+      <p style="margin:0 0 var(--sp-5)"><a class="btn primary big" href="#/move-in">Drop in my Printavo files</a></p><p class="ob-hint" style="margin:0 0 var(--sp-6)">Customers and invoices together. We work out which file is which. Or import one kind at a time:</p><div class="wrap-row"><button class="btn ghost" id="ob-import">Import customers</button><button class="btn ghost" id="ob-import-orders">Import order history</button></div><p class="ob-hint">CSV exports only. Review the preview before importing. PDFs, artwork, and mailbox archives need a separate migration.</p>
       <div class="ob-hint" style="margin-top:10px">Or <a href="#/contacts?new=1">add your first customer by hand</a>. You can always import later.</div>
     </div>${foot('Continue')}`
 

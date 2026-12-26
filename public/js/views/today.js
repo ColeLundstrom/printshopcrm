@@ -50,10 +50,10 @@ export async function todayView() {
   const name = (me.member?.name || me.shop_name || '').split(' ')[0]
   const p = d.pulse
 
-  const row = (a, i) => `<a class="tdy-item ${i === 0 ? 'lead' : ''}" href="${a.href}">
-    <span class="tdy-ic" style="background:var(--panel-2);color:${KIND_TINT[a.kind] || 'var(--txt-2)'}"><svg viewBox="0 0 16 16" aria-hidden="true"><use href="#i-${({ collect: 'invoices', risk: 'capacity', approval: 'art', floor: 'board', reply: 'conversations', followup: 'followups', bill: 'estimates' })[a.kind] || 'today'}"></use></svg></span>
-    <span class="tdy-txt"><span class="tdy-t">${esc(a.title)}</span><span class="tdy-s">${esc(a.sub)}</span></span>
-    <span class="tdy-go">→</span></a>`
+  // What to do about it, in one or two words, so the queue reads as a list of moves.
+  const DO = { collect: 'Collect', risk: 'Fix the date', approval: 'Nudge', floor: 'Open job', reply: 'Reply', followup: 'Follow up', bill: 'Bill it' }
+  const row = (a) => `<li><a href="${a.href}"><i style="--k:${KIND_TINT[a.kind] || 'var(--txt-3)'}" aria-hidden="true"></i>
+    <span><span class="hm-t">${esc(a.title)}</span><br><span class="hm-s">${esc(a.sub)}</span></span><span class="hm-do">${DO[a.kind] || 'Open'}</span></a></li>`
 
   const first = isFirstRun(lite, counts)
   const pulse = lite ? litePulse(p, counts) : `<div class="tdy-pulse">
@@ -66,14 +66,10 @@ export async function todayView() {
   // Work that is waiting comes first: with twelve urgent items the queue used to start a full
   // phone screen and a half below ten launcher tiles. A quiet shop still leads with the tiles.
   const busy = !first && d.actions.length > 0
-  const queue = first ? '' : `<div class="card" style="margin-bottom:var(--sp-8)">
-      <div class="card-h"><h3>Needs you today</h3>${d.actions.length ? `<span class="pill gray" style="margin-left:8px">${d.actions.length}</span>` : ''}<div class="spacer"></div>
-        <span class="dim" style="font-size:12px">most urgent first</span></div>
-      <div class="card-b">
-        ${d.actions.length ? `<div class="tdy-list">${d.actions.map(row).join('')}</div>`
-          : empty('check', "You're all caught up", lite ? 'No overdue invoices and no estimates waiting. Nice.' : 'No overdue money, no slipping deadlines, no proofs waiting. Nice.')}
-      </div>
-    </div>`
+  const queue = first ? '' : `<div class="${lite ? '' : 'hm'}"><section aria-labelledby="hm-need"><h2 id="hm-need">Needs you today${d.actions.length ? ` (${d.actions.length})` : ''}</h2>
+        ${d.actions.length ? `<ul class="hm-q">${d.actions.map(row).join('')}</ul>`
+          : empty('check', "You're all caught up", lite ? 'No overdue invoices and no estimates waiting. Nice.' : 'No overdue money, no slipping deadlines, no proofs waiting. Nice.')}</section>
+      ${lite ? '' : '<section class="hm-side" id="hm-run" aria-labelledby="hm-run-h" hidden></section>'}</div>`
 
   $('#view').innerHTML = `
     <div class="tdy-head">
@@ -93,10 +89,19 @@ export async function todayView() {
     <h2 class="home-sub">How the shop is doing</h2>
     ${pulse}
     ${!lite && me.can_manage !== false && !first ? '<div id="tdy-insights"></div>' : ''}`
+  if ($('#hm-run')) api.get('/api/run-next').then((r) => { const m = $('#hm-run'); if (m) { m.innerHTML = runCard(r); m.hidden = false } }).catch(() => {})
   const more = $('[data-more-tasks]'); if (more) more.onclick = () => document.getElementById('new-trigger')?.click()
   // Action items are plain <a href="#/…"> links; the hash router handles them, no JS click handler needed.
   // The trend card loads after the queue paints: the queue is the job, the trends are context.
   if ($('#tdy-insights')) api.get('/api/insights').then((i) => { const m = $('#tdy-insights'); if (m) m.innerHTML = insightsCard(i) }).catch(() => $('#tdy-insights')?.remove())
+}
+
+/** The press list in three lines, and what is holding up the rest. */
+function runCard(r) {
+  const w = r.waiting_on || {}, waits = [[w.art, 'art or an approval'], [w.blanks, 'blanks'], [w.count, 'sizes'], [w.release, 'a print file sign-off'], [w.hold, 'a payment review']].filter(([n]) => n)
+  return `<h2 id="hm-run-h">Ready to print <a href="#/run">Full list</a></h2>
+    ${r.ready.length ? `<ol>${r.ready.slice(0, 4).map((j) => `<li><a href="#/jobs/${j.id}">${esc(j.title || j.job_number)}</a><div>${j.pieces} pcs${j.garment ? ` · ${esc(j.garment)}` : ''}</div></li>`).join('')}</ol>` : '<p class="hm-s">Nothing yet. Jobs land here once the art is approved and the blanks are in.</p>'}
+    ${waits.length ? `<p class="hm-wait">${waits.map(([n, l]) => `${n} job${n === 1 ? '' : 's'} waiting on ${l}`).join('<br>')}</p>` : ''}`
 }
 
 /** Twelve weeks of collected vs. won as paired bars, plus the three numbers that say how it's going. */

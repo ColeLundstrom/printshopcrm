@@ -13,6 +13,7 @@ import { createPlatformSubscriptionEventProcessor } from './lib/platform-subscri
 import { retrievePlatformSubscription } from './lib/billing.mjs'
 import { readRasterHeader, MOCKUP_LIMITS } from './public/js/shared/raster-header.js'
 import { createCatalogMedia } from './lib/catalog-media.mjs'
+import { createCatalog, catalogLogins } from './lib/catalog.mjs'
 import { open as openFile } from 'node:fs/promises'
 import { createWithRetry, createResult } from './lib/api-retries.mjs'
 import { AGENT_SCOPES, requiredAgentScope } from './lib/agent-access.mjs'
@@ -71,11 +72,13 @@ import {
 import { initAutomations, seedAutomations, listAutomations, needsSetup, fire, tick, TRIGGERS, ACTIONS, CONDITIONS, STARTER_AUTOMATIONS } from './lib/automations.mjs'
 import { parseIntake, aiStatus, draftReply, testAi, AI_PROVIDERS, DEFAULT_MODELS, parseSizeRun } from './lib/ai.mjs'
 import * as pipeline from './lib/pipeline.mjs'
-import { capacityReport, promise as capacityPromise, colorsFromItems } from './lib/capacity.mjs'
+import { capacityReport, promise as capacityPromise, colorsFromItems, jobMinutes, jobPieces } from './lib/capacity.mjs'
+import { runNext } from './lib/run-next.mjs'
+import { isScreenPrintMethod } from './public/js/shared/capacity-scope.js'
 import { reorderRadar, snoozeReorder, unsnoozeReorder } from './lib/reorder.mjs'
 import { estimateTermsIn, commercialEstimateChanged, invalidateEstimateApproval, recordEstimateApproval, estimateApprovalHistory, latestAcceptedEstimate, assertEstimateRevision } from './lib/estimate-approvals.mjs'
 import { qrSvg } from './lib/qr.mjs'
-import { parseCsv, mapContactRow, detectColumns, mapOrderRows, summarizeImport, interruptedImportReport, strictImportStatus, importOrderStatus, importPaymentState, importMapping, applyImportMapping } from './lib/csv.mjs'
+import { parseCsv, mapContactRow, detectColumns, mapOrderRows, summarizeImport, interruptedImportReport, strictImportStatus, importOrderStatus, importPaymentState, importMapping, isLateNumberHeader, applyImportMapping } from './lib/csv.mjs'
 import { writeContactImport } from './lib/contact-import.mjs'
 import { quoteScreenPrint, pricingMatrix, embroideryMatrix, dtfMatrix } from './public/js/shared/pricing.js'
 import { isCurrencyCode, isLocale } from './public/js/shared/format.js'
@@ -150,6 +153,7 @@ const PORT = process.env.PORT || 3333
 const HOST = String(process.env.PSC_HOST || '').trim()
 const SECRET = process.env.PSC_SECRET || 'preview-secret-change-in-prod'
 const catalogMedia = createCatalogMedia({ secret: crypto.createHmac('sha256',SECRET).update('catalog-media-v1').digest('hex') })
+const catalog = createCatalog({ secret: crypto.createHmac('sha256',SECRET).update('catalog-v1').digest('hex') })
 // In production (multi-tenant), the share-link HMAC secret MUST be set. Booting with the in-repo
 // default would make every estimate/pay/proof/ticket token forgeable — refuse to start.
 if (process.env.PSC_AUTH === '1' && SECRET === 'preview-secret-change-in-prod') {
@@ -2474,6 +2478,30 @@ const activeJobsForCapacity = () => {
     }))
 }
 
+/** Run Next: what is ready to print, in what order, and what each blocked job waits for. Read-only. */
+app.get('/api/run-next', wrap((_req, res) => {
+  const settings = getSettings()
+  const rows = all(`SELECT j.*, c.name AS contact_name, c.company, e.items AS est_items,
+      (SELECT COUNT(*) FROM art_versions a WHERE a.job_id = j.id) AS art_count,
+      (SELECT status FROM art_versions a WHERE a.job_id = j.id ORDER BY version DESC, id DESC LIMIT 1) AS art_status,
+      i.status AS invoice_status, i.amount_paid, i.payment_review,
+      COALESCE(p.ordered,0) AS po_ordered, COALESCE(p.received,0) AS po_received, COALESCE(p.short,0) AS po_short
+    FROM jobs j LEFT JOIN contacts c ON c.id = j.contact_id LEFT JOIN invoices i ON i.id = j.invoice_id
+    LEFT JOIN estimates e ON e.id = j.estimate_id
+    LEFT JOIN (SELECT o.job_id, SUM(l.qty_ordered) AS ordered, SUM(l.qty_received) AS received,
+        SUM(CASE WHEN o.status = 'closed' THEN 0 ELSE MAX(0, COALESCE(l.qty_ordered,0) - COALESCE(l.qty_received,0)) END) AS short
+      FROM purchase_orders o JOIN po_lines l ON l.po_id = o.id WHERE COALESCE(o.status,'') NOT IN ('cancelled') GROUP BY o.job_id) p ON p.job_id = j.id
+    WHERE j.status = 'active'`).map((j) => {
+    const items = parse(j.est_items, [])
+    const line = Array.isArray(items) ? items.find((it) => it && sizeTotal(it.sizes || {}) > 0) || {} : {}
+    return { ...j, pieces: jobPieces(j), colors: colorsFromItems(items), garment: j.garment || line.garment || line.style || '' }
+  })
+  // Same rule the work ticket uses: a job that needs a staff release is not ready without one.
+  const art = artProduction.readinessForJobs(rows.map((j) => j.id))
+  for (const j of rows) { const r = art.get(j.id); j.release_needed = !!r?.required && !r.technical_ready }
+  res.json(runNext(rows, { today: todayIso(), minutesOf: (j) => (isScreenPrintMethod(j.decoration || '') ? jobMinutes(j, settings) : 0) }))
+}))
+
 app.get('/api/capacity', wrap((req, res) => {
   res.json({...capacityReport(activeJobsForCapacity(), getSettings(), { days: 14 }),can_manage:hasRole(req,'manager')})
 }))
@@ -2938,7 +2966,7 @@ app.post('/api/import/contacts', uploadMem.single('file'), reTenant, requireRole
 
   const preview = req.body?.preview === 'true' || req.body?.preview === true
   if (preview) {
-    return res.json({ preview: true, columns, total_rows: rows.length, to_import: toAdd.length, duplicates: dupes, skipped: skippedNoName + invalid.length, rejected: invalid.slice(0, 50), sample: toAdd.slice(0, 8) })
+    return res.json({ preview: true, columns, total_rows: rows.length, to_import: toAdd.length, duplicates: dupes, skipped: skippedNoName + invalid.length, skipped_no_name: skippedNoName, rejected: invalid.slice(0, 50), sample: toAdd.slice(0, 8) })
   }
 
   // Only committed batches count. Storage failures stop the import; constraint failures may
@@ -2956,7 +2984,7 @@ app.post('/api/import/contacts', uploadMem.single('file'), reTenant, requireRole
       resume: 'Fix that, then upload the SAME file again — anyone whose email address is already in your customer list is skipped. Rows with no email address cannot be matched, so check those for duplicates afterwards.',
     }))
   }
-  res.json({ preview: false, created, duplicates: dupes + newDupes, skipped: skippedNoName + rejected + invalid.length, rejected: invalid.slice(0, 50), total_rows: rows.length })
+  res.json({ preview: false, created, duplicates: dupes + newDupes, skipped: skippedNoName + rejected + invalid.length, skipped_no_name: skippedNoName, rejected: invalid.slice(0, 50), total_rows: rows.length })
 }))
 
 app.post('/api/contacts/:id/note', wrap((req, res) => {
@@ -4774,6 +4802,38 @@ const catalogResponseLimit = (req,res,next) => {
   const timer = setTimeout(() => { res.destroy(); release() },30000)
   timer.unref?.(); res.once('finish',release); res.once('close',release)
   next()
+}
+/**
+ * Real garments for mockups, from the shop's S&S and SanMar logins. Names, colors, size charts and
+ * photos only: no price ever leaves these routes.
+ */
+const catalogRun = (scopeOf, loginsOf, what) => wrap(async (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store')
+  try {
+    const scope = scopeOf(req), creds = loginsOf(req)
+    if (what === 'photo') {
+      const { bytes, mime } = await catalog.photo({ scope, token: req.query.t })
+      if (req.aborted || res.destroyed) return
+      res.setHeader('Cache-Control', 'private, max-age=3600')
+      res.setHeader('Content-Type', mime); res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'")
+      return res.send(bytes)
+    }
+    if (what === 'status') return res.json({ ss: !!creds.ss, sanmar: !!creds.sanmar })
+    if (!creds.ss && !creds.sanmar) return res.status(422).json({ error: 'Connect S&S Activewear or SanMar to see their garments.', code: 'catalog_not_connected' })
+    if (what === 'search') return res.json(await catalog.search({ scope, creds, q: String(req.query.q || '') }))
+    res.json(await catalog.style({ scope, creds, supplier: req.params.supplier, id: req.params.id }))
+  } catch (error) {
+    if (req.aborted || res.destroyed) return
+    if (error.catalogSafe) return res.status(error.status).json({ error: error.message, code: error.code })
+    throw error
+  }
+})
+const shopLogins = (req) => catalogLogins(getSettings(), process.env, { sharedServer: !!req.tenant })
+for (const [path, what] of [['status', 'status'], ['search', 'search'], ['style/:supplier/:id', 'style'], ['photo', 'photo']]) {
+  app.get(`/api/garments/${path}`, catalogRun(catalogTenant, shopLogins, what))
+  // The free mockup maker on the website. Off unless the server's owner turns it on, and it only ever
+  // uses the login set aside for looking at garments, never a shop's.
+  app.get(`/api/embed/garments/${path}`, rateLimit({ max: what === 'photo' ? 400 : 60, keyFn: clientIp, message: 'That is a lot of lookups. Try again in a few minutes.' }), catalogRun(() => 'website', () => process.env.CATALOG_PUBLIC === '1' ? catalogLogins({}, process.env, { sharedServer: true }) : { ss: null, sanmar: null }, what))
 }
 app.get('/api/catalog/ss/products/:sku/media', wrap(async (req,res) => {
   res.setHeader('Cache-Control','private, no-store')
@@ -7031,8 +7091,10 @@ app.post('/api/import/orders', uploadMem.single('file'), reTenant, requireRole('
   if (!text.trim()) return res.status(400).json({ error: 'Upload a CSV file or paste the rows.' })
   let rows = parseCsv(text)
   if (!rows.length) return res.status(400).json({ error: 'No rows found — is the first line the column headers?' })
+  let numberHeader = null
   try {
     const info = importMapping(rows, 'orders', req.body?.mapping)
+    numberHeader = info.mapping.order_number
     if (req.body?.mapping_only === true || req.body?.mapping_only === 'true') return res.json(info)
     rows = applyImportMapping(rows, 'orders', req.body?.mapping)
   } catch (e) { return res.status(400).json({ error: e.message }) }
@@ -7045,6 +7107,12 @@ app.post('/api/import/orders', uploadMem.single('file'), reTenant, requireRole('
   // order previewed as "3 orders — $1,900 of history" and then wrote one $1,000 invoice.
   // Fold ONCE. The commit path used to group the file a second time further down and throw this
   // copy away, which on a 60,000-row export is a second full pass for nothing.
+  // A file first imported before 2.0 whose number column was not recognised then was recorded one
+  // row at a time under the file's own identity. Read it exactly that way again: whatever already
+  // arrived is skipped, whatever an interruption left behind is added, and nothing is owed twice.
+  const fileTag = crypto.createHash('sha1').update(text).digest('hex').slice(0, 12)
+  if (numberHeader && isLateNumberHeader(numberHeader) && get("SELECT id FROM estimates WHERE source_ref LIKE ? LIMIT 1", `csv:${fileTag}:%`))
+    for (const o of mapped.orders) o.order_number = null
   const grouped = groupImportedOrders(mapped.orders)
   const strict = req.body?.status_policy === 'strict'
   // The export's own status decides how much of the graph gets written (importOrderStatus).
@@ -7090,7 +7158,6 @@ app.post('/api/import/orders', uploadMem.single('file'), reTenant, requireRole('
   // A content hash of the file plus the row's position gives those rows an identity. It is
   // deliberately per-FILE: two different exports that happen to contain the same order both
   // import, exactly as today, because refusing data the shop meant to add is the worse error.
-  const fileTag = crypto.createHash('sha1').update(text).digest('hex').slice(0, 12)
   /**
    * Write the import in batches, handing the event loop back between them.
    *
@@ -10685,8 +10752,8 @@ const faviconFor = (accent, letter) => `data:image/svg+xml,${encodeURIComponent(
 const editionCss = () => {
   if (EDITION !== 'lite') return ''
   const a = BRAND_ACCENT, a2 = '#3b82f6'
-  return `:root[data-theme="light"]{--accent:${a};--accent-2:${a2};--accent-dim:${a};--accent-glow:rgba(37,99,235,.12);--accent-ink:#ffffff}`
-    + `:root[data-theme="dark"]{--accent:${a2};--accent-2:#60a5fa;--accent-glow:rgba(59,130,246,.16)}`
+  return `:root[data-theme="light"]{--accent:${a};--accent-2:${a2};--accent-dim:${a};--accent-text:${a};--accent-glow:rgba(37,99,235,.12);--accent-ink:#ffffff}`
+    + `:root[data-theme="dark"]{--accent:${a2};--accent-2:#60a5fa;--accent-text:#93c5fd;--accent-glow:rgba(59,130,246,.16)}`
 }
 /**
  * Optional "hosted by" credit in the sidebar, for operators who run this for other people.
@@ -10893,8 +10960,24 @@ app.use('/api', (req, res) => res.status(404).json({
   docs: '/docs-api.html',
 }))
 
+/**
+ * robots.txt is a real file, not the app shell.
+ *
+ * It fell through to the catch-all below, so a crawler asking for /robots.txt got 21 kB of HTML
+ * with a 200, which every parser treats as "no rules". Pro is an app behind a login with nothing
+ * to index; lite has a landing page at "/" that wants to be found, and nothing else.
+ */
+app.get('/robots.txt', (_req, res) => res.set('Cache-Control', 'public, max-age=3600').type('text/plain')
+  .send(hasLanding() ? 'User-agent: *\nAllow: /$\nDisallow: /\n' : 'User-agent: *\nDisallow: /\n'))
+
 app.get('/{*any}', (req, res) => {
   if (req.path.startsWith('/api/')) return res.status(404).json({ error: 'Unknown endpoint', code: 'unknown_endpoint' })
+  // A path that names a file (/.env, /backup.sql, /package.json) or a dot-directory (/.git/HEAD)
+  // is not a screen. express.static has already declined it, so it does not exist: say 404
+  // rather than the shell with a 200, which reads to a scanner as "found" and to a monitor as "up".
+  if (/(^|\/)\.[^/]/.test(req.path) || /\.[a-z0-9]{1,8}$/i.test(req.path)) {
+    return res.status(404).type('text/plain').send('Not found')
+  }
   // Anonymous visitor to the lite root → the sales page. req.tenant is set by the auth gate above.
   if (req.path === '/' && !req.tenant && hasLanding()) {
     return res.set('Cache-Control', 'no-cache').type('html').send(landingHtml())

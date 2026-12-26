@@ -15343,17 +15343,16 @@ section('the only backup the documented upgrade takes can actually be written')
    * bin/restore.mjs got exactly this treatment for exactly this call and says so in its own
    * comment. snapshot.mjs — the half the upgrade actually runs — never did.
    */
-  // POSIX only: "somewhere nobody can write" is a directory under a root-owned `/`. On Windows that
-  // path resolves to `D:\psc-a-place-nobody-can-write`, which the runner can create, so the sanity
-  // precondition — that the write fails at all — is not true there.
-  await tPosix('snapshot.mjs refuses in English when it cannot write the backup', () => {
+  // A child of a regular file cannot be created even by root. Keep the fixture local:
+  // a hard-coded path under / can actually be writable in containers or on a privileged runner.
+  await t('snapshot.mjs refuses in English when it cannot write the backup', () => {
     const dir = mkdtempSync(join(tmpdir(), 'psc-snap-'))
     const d = new DatabaseSync(join(dir, 'printshop.db'))
     d.exec('CREATE TABLE t (a)')
     d.close()
     let out = '', code = 0
     try {
-      execFileSync(process.execPath, ['--no-warnings', 'bin/snapshot.mjs', dir, '/psc-a-place-nobody-can-write'],
+      execFileSync(process.execPath, ['--no-warnings', 'bin/snapshot.mjs', dir, join(dir, 'printshop.db', 'snapshot')],
         { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
     } catch (e) { code = e.status ?? -1; out = `${e.stdout || ''}${e.stderr || ''}` } finally {
       try { rmSync(dir, { recursive: true, force: true }) } catch { /* best effort */ }

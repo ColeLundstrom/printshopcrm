@@ -54,6 +54,9 @@ import { doMockupView } from './views/do-mockup.js'
 import { autoFollowupsView } from './views/auto-followups.js'
 import { doInvoiceView } from './views/do-invoice.js'
 import { doJobView } from './views/do-job.js'
+import { studioView } from './views/studio.js'
+import { runNextView } from './views/run-next.js'
+import { moveInView } from './views/move-in.js'
 import { taskTiles } from './shared/tasks.js'
 
 // Task-first IA. The sidebar used to be a map of every feature — 39 destinations under Sales /
@@ -64,12 +67,13 @@ import { taskTiles } from './shared/tasks.js'
 // top bar's New button — see shared/tasks.js.
 const NAV = [
   { href: '/', ico: 'today', name: 'Home' },
+  { href: '/conversations', ico: 'conversations', name: 'Messages', badge: 'unread' },
   { href: '/contacts', ico: 'customers', name: 'Customers' },
   { href: '/estimates', ico: 'estimates', name: 'Estimates' },
   { href: '/board', ico: 'board', name: 'Jobs', badge: 'active_jobs' },
+  { href: '/studio', ico: 'studio', name: 'Studio' },
+  { href: '/run', ico: 'run', name: 'Run Next' },
   { href: '/invoices', ico: 'invoices', name: 'Invoices', badge: 'open_invoices' },
-  { href: '/conversations', ico: 'conversations', name: 'Messages', badge: 'unread' },
-  { href: '/auto-follow-ups', ico: 'followups', name: 'Auto follow-ups', manage: true },
   { label: 'Admin', section: true, admin: true },
   { href: '/admin', ico: 'admin', name: 'Control Room', admin: true },
 ]
@@ -100,6 +104,7 @@ const TOOLS = [
   { href: '/roi', ico: 'roi', name: 'Profitability' },
   { href: '/books', ico: 'ledger', name: 'Books & A/R' },
   { label: 'Automate', section: true },
+  { href: '/auto-follow-ups', ico: 'followups', name: 'Auto follow-ups', manage: true },
   { href: '/automations', ico: 'automations', name: 'Custom rules', badge: 'automations' },
   { href: '/receptionist', ico: 'receptionist', name: 'AI Receptionist' },
   { label: 'Shop', section: true },
@@ -114,6 +119,7 @@ const TOOLS = [
 
 // Pinned to the foot of the sidebar, under the tools: where a shop goes to change how things work.
 const FOOT_NAV = [
+  { href: '/move-in', ico: 'orders', name: 'Bring your data in', manage: true },
   { href: '/setup', ico: 'settings', name: 'Setup & connections', manage: true },
   { href: '/settings', ico: 'settings', name: 'Settings' },
 ]
@@ -175,6 +181,9 @@ route(/^\/jobs\/(\d+)$/, jobDetailView)
 route(/^\/art$/, artView)
 route(/^\/gangsheet$/, gangSheetView)
 route(/^\/dtf$/, dtfResizeView)
+route(/^\/studio(?:\?.*)?$/, studioView)
+route(/^\/run$/, runNextView)
+route(/^\/move-in$/, moveInView)
 route(/^\/estimates$/, estimatesView)
 route(/^\/estimates\/new/, () => estimateEditor('new'))
 route(/^\/estimates\/(\d+)\/edit$/, estimateEditor)

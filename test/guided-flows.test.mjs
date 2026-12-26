@@ -18,7 +18,7 @@ globalThis.window ??= { addEventListener() {} }
 test('the task list says what a shop can do, and only what this edition and role can finish', async () => {
   const { tasksFor, taskTiles } = await import('../public/js/shared/tasks.js')
   const keys = (list) => list.map((t) => t.key)
-  assert.deepEqual(keys(tasksFor({}, 'pro')).slice(0, 3), ['estimate', 'mockup', 'followups'], 'the three named jobs lead')
+  assert.deepEqual(keys(tasksFor({}, 'pro')).slice(0, 3), ['estimate', 'studio', 'followups'], 'the three named jobs lead')
   assert.ok(keys(tasksFor({}, 'lite')).includes('invoice') && !keys(tasksFor({}, 'lite')).includes('newjob'), 'lite can bill, and has no board to start a job on')
   assert.ok(!keys(tasksFor({}, 'lite')).includes('mockup'), 'lite has no jobs to put a mockup on')
   assert.doesNotMatch(taskTiles({}, 'lite'), /href="#\/board"/, 'lite never links to the job board')

@@ -33,6 +33,7 @@ export function brandTokens(settings, mode) {
   return {
     '--accent': accent,
     '--accent-2': accent,
+    '--accent-text': accent,
     '--accent-ink': ink,
     '--accent-dim': readable(primary || '#047857', '#eafff8', '#000000'),
     '--accent-glow': `rgba(${rgb(accent).join(',')},.14)`,

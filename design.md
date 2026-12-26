@@ -10,7 +10,7 @@ Task-first. A shop arrives wanting to do one thing ("make a mockup"), so the pro
 - Home opens on "What do you want to do?": big tiles for Make an estimate, Make a mockup, Automatic follow-ups, then smaller ones (public/js/shared/tasks.js). The "Needs you today" queue follows; the numbers come last.
 - The top bar's New button opens the same tiles on every screen.
 - Each tile lands on a guided screen that asks one question at a time (#/do/estimate, #/do/mockup, #/auto-follow-ups), never on a blank form. Power editors stay one click away ("Use the full editor", "Custom rules").
-- The sidebar shows only the everyday screens: Home, Customers, Estimates, Jobs, Invoices, Messages, Auto follow-ups. Every other route sits under "All tools"; Setup and Settings are pinned at the foot. Name things the way a shop talks ("Who owes you", not "Follow-ups"; "Sent mail", not "Outbox").
+- The sidebar shows only the everyday screens: Home, Messages, Customers, Estimates, Jobs, Studio, Run Next, Invoices. Every other route sits under "All tools"; Setup and Settings are pinned at the foot. Name things the way a shop talks ("Who owes you", not "Follow-ups"; "Sent mail", not "Outbox").
 - Adding a screen: put it under All tools unless a shop uses it every day. Adding a task: add it to TASKS with a guided landing page.
 
 Tables for records; ordered rows for setup. Setup leads with shop details, importing, email and SMS. Optional agent connections follow. Settings retain every existing control with section navigation. Direct links to every route remain valid.
@@ -57,3 +57,10 @@ One column on phones; min-width:0 and minmax(0,1fr) on flexible grids. Tables sc
 - pricing: existing pricing workflow.
 - agent: existing agent workflow.
 - pipeline: existing pipeline workflow.
+
+## 2.0 look (public/css/press.css)
+Dark ink sidebar in both themes, blue accent (a shop's own brand color still replaces it), green (--ok) only for done, paid and approved. The one signature is the process-ink control strip across the top. Lists use rules, not a card for every row.
+- studio: art, garment and print sheet for one design. Nothing changes without a button, every fix can be undone, nothing is uploaded until it is saved to a job.
+- run-next: read-only. It must agree with the work ticket and the department queue about what may print.
+- move-in: files are recognized, previewed, then written by the same importers as before.
+- connections: "Working" only after a real check against the provider in this visit.
