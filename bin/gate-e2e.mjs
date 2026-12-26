@@ -3351,18 +3351,37 @@ try {
     // Poll /health as fast as it will answer for as long as the import runs. This counts what a
     // second shop — or a load balancer — actually gets served while the first one imports.
     const lat = []
-    let polling = true, healthFailures = 0
+    let polling = true, healthFailures = 0, slowest = { start: 0, elapsed: -1 }
     const probe = (async () => {
       while (polling) {
         const t = Date.now()
         try { const r=await fetch(`${BASE}/health`); const body=await r.json(); if(r.status!==200 || !body.ok)healthFailures++ } catch { healthFailures++ }
-        lat.push(Date.now() - t)
+        const elapsed = Date.now() - t
+        lat.push(elapsed)
+        if (elapsed > slowest.elapsed) slowest = { start: t, elapsed }
       }
     })()
 
     const form = new FormData()
     form.append('file', new Blob([big], { type: 'text/csv' }), 'history.csv')
     const printImportDiagnostics = () => {
+      // The harness and child share the machine clock. Report overlap, not
+      // causality: a max commit elsewhere need not explain the worst request.
+      const end = slowest.start + slowest.elapsed
+      const overlap = (from, to) => Math.max(0, Math.min(end, to) - Math.max(slowest.start, from))
+      let commitAt, commitMs = 0, slowWriteMs = 0
+      for (const line of serverLog.split('\n')) {
+        if (!/^\[import-(progress|diagnostics)\] /.test(line)) continue
+        let event
+        try { event = JSON.parse(line.slice(line.indexOf(' ') + 1)) } catch { continue }
+        if (event.stage === 'commit-start') commitAt = event.at
+        if (event.stage === 'commit-end' && commitAt != null) {
+          commitMs += overlap(commitAt, event.at)
+          commitAt = null
+        }
+        if (event.health_write_ms) slowWriteMs += overlap(event.ended_at - event.health_write_ms, event.ended_at)
+      }
+      console.log('  [slowest-probe]', JSON.stringify({ elapsed: slowest.elapsed, commitMs, slowWriteMs }))
       const checkpointLines = serverLog.split('\n').filter(l => l.startsWith('[import-checkpoints]'))
       const fallbacks = checkpointLines.filter(l => l.includes('"event":"fallback"'))
       const slowCheckpoints = checkpointLines.filter(l => {

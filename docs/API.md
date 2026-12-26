@@ -144,7 +144,7 @@ curl -X POST https://shop.example.com/api/v1/estimates \
 
 **Line item rules**
 
-Managers can also configure [saved flat fees](FEE-PRESETS.md) for the signed-in estimate editor. Selecting one copies an ordinary line item into the estimate; the external API continues to accept explicit line items.
+Managers can also configure [saved flat and percentage fees](FEE-PRESETS.md) for the signed-in estimate editor. The external API continues to accept explicit line prices.
 
 | Field | |
 |---|---|
