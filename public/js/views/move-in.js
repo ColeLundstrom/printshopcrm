@@ -11,10 +11,16 @@ const KNOWN = [
   ['skip', /^(style number|case price|dozens price)$/, 'a products export. Load it under Products if you want your price list'],
 ]
 export function guessKind(headers) {
-  const h = headers.map((x) => String(x).replace(/^\uFEFF/, '').trim().toLowerCase())
-  for (const [kind, re, why] of KNOWN) if (h.filter((x) => re.test(x)).length >= 1 && !h.includes('invoice status')) return { kind, why }
-  const orders = h.filter((x) => /^(invoice|order|quote|estimate|job|visual)[ _]?(#|id|no\.?|number)$|^total$|^(grand|order|invoice)[ _]total$|^amount (paid|outstanding)$|status$|^qty$|^quantity$|^total quantity$/.test(x)).length
-  return { kind: orders >= 2 ? 'orders' : 'contacts' }
+  const h = headers.map((x) => String(x).replace(/^\uFEFF/, '').trim().toLowerCase().replace(/_/g, ' '))
+  const has = (re) => h.some((x) => re.test(x))
+  // An order file names an order and says something about it: an amount, a balance, a count or a status.
+  const number = has(/^num$|^(invoice|order|quote|estimate|job|visual)( ?(#|id|no\.?|num|number))$/), about = has(/total$|^amount( (paid|due|outstanding))?$|balance$|status$|^qty$|quantity$/)
+  const lines = has(/^(customer|client|company|bill to)( name)?$/) && has(/^qty$|quantity$/) && has(/total$|price$|^amount$/)
+  const payments = KNOWN[0], products = KNOWN[1]
+  if (has(payments[1])) return { kind: 'skip', why: payments[2] }
+  if ((number && about) || lines) return { kind: 'orders' }
+  if (has(products[1])) return { kind: 'skip', why: products[2] }
+  return { kind: 'contacts' }
 }
 const firstLine = (text) => { let q = false, out = ''; for (const c of text) { if (c === '"') q = !q; if (!q && (c === '\n' || c === '\r')) break; out += c } return out }
 const splitHeads = (line) => { const d = [',', ';', '\t'].map((x) => [line.split(x).length, x]).sort((a, b) => b[0] - a[0])[0][1]; return line.split(d).map((x) => x.replace(/^"|"$/g, '')) }
@@ -47,13 +53,18 @@ export async function moveInView() {
       try {
         const head = splitHeads(firstLine(await file.slice(0, 65536).text()))
         Object.assign(f, guessKind(head))
-        if (f.kind === 'skip') { f.state = 'skip'; draw(); continue }
-        f.preview = await send(f, true)
-        f.count = f.kind === 'orders' ? f.preview.orders : f.preview.to_import
-        f.state = f.preview.blocked ? 'blocked' : f.count ? 'ready' : 'empty'
-      } catch (e) { f.state = 'error'; f.error = e.message }
-      draw()
+      } catch (e) { f.state = 'error'; f.error = e.message; draw(); continue }
+      if (f.kind === 'skip') { f.state = 'skip'; draw() } else await look(f)
     }
+  }
+  async function look(f) {
+    f.state = 'reading'; draw()
+    try {
+      f.preview = await send(f, true)
+      f.count = f.kind === 'orders' ? f.preview.orders : f.preview.to_import
+      f.state = f.preview.blocked ? 'blocked' : f.count ? 'ready' : 'empty'
+    } catch (e) { f.state = 'error'; f.error = e.message }
+    draw()
   }
   const facts = (list) => `<div class="mi-facts">${list.map(([n, l]) => `<div><b>${esc(n)}</b>${esc(l)}</div>`).join('')}</div>`
   function body(f) {
@@ -69,8 +80,9 @@ export async function moveInView() {
   }
   function draw() {
     if (!$('#mi-files')) return
-    $('#mi-files').innerHTML = files.map((f) => `<article class="mi-file"><h3>${esc(f.file.name)}</h3>${f.kind && f.kind !== 'skip' ? `<p class="dim">${f.kind === 'orders' ? 'Orders and invoices' : 'Customers'}</p>` : ''}${body(f)}</article>`).join('')
+    $('#mi-files').innerHTML = files.map((f) => `<article class="mi-file"><h3>${esc(f.file.name)}</h3>${f.kind && f.kind !== 'skip' ? `<p class="dim">${f.kind === 'orders' ? 'Orders and invoices' : 'Customers'}</p>` : ''}${body(f)}${['reading', 'done'].includes(f.state) ? '' : `<p class="st-note">Not right? ${['contacts', 'orders'].filter((k) => k !== f.kind).map((k) => `<button type="button" class="btn ghost sm" data-as="${k}" data-i="${files.indexOf(f)}">Read it as ${k === 'orders' ? 'orders' : 'customers'}</button>`).join(' ')}</p>`}</article>`).join('')
     for (const b of document.querySelectorAll('#mi-files [data-map]')) b.onclick = () => importOrders()
+    for (const b of document.querySelectorAll('#mi-files [data-as]')) b.onclick = () => { const f = files[+b.dataset.i]; f.kind = b.dataset.as; look(f) }
     const ready = files.filter((f) => f.state === 'ready')
     $('#mi-go-row').hidden = !ready.length
     $('#mi-sum').textContent = ready.length ? `${ready.length} file${ready.length === 1 ? '' : 's'} ready` : ''

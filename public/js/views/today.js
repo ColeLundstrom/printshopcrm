@@ -98,7 +98,7 @@ export async function todayView() {
 
 /** The press list in three lines, and what is holding up the rest. */
 function runCard(r) {
-  const w = r.waiting_on || {}, waits = [[w.art, 'art or an approval'], [w.blanks, 'blanks'], [w.count, 'sizes']].filter(([n]) => n)
+  const w = r.waiting_on || {}, waits = [[w.art, 'art or an approval'], [w.blanks, 'blanks'], [w.count, 'sizes'], [w.release, 'a print file sign-off'], [w.hold, 'a payment review']].filter(([n]) => n)
   return `<h2 id="hm-run-h">Ready to print <a href="#/run">Full list</a></h2>
     ${r.ready.length ? `<ol>${r.ready.slice(0, 4).map((j) => `<li><a href="#/jobs/${j.id}">${esc(j.title || j.job_number)}</a><div>${j.pieces} pcs${j.garment ? ` · ${esc(j.garment)}` : ''}</div></li>`).join('')}</ol>` : '<p class="hm-s">Nothing yet. Jobs land here once the art is approved and the blanks are in.</p>'}
     ${waits.length ? `<p class="hm-wait">${waits.map(([n, l]) => `${n} job${n === 1 ? '' : 's'} waiting on ${l}`).join('<br>')}</p>` : ''}`

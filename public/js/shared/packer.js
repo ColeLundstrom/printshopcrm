@@ -6,13 +6,13 @@
 const EPS = 1e-6
 const r3 = (n) => Math.round(n * 1000) / 1000
 export function pack(items, { width = 22, maxLength = 100, gap = 0.25, rotate = true } = {}) {
-  const boxes = [], tooBig = []
+  const boxes = [], tooBig = []; let left = 0
   for (const [i, it] of items.entries()) {
     const w = Number(it.w), h = Number(it.h), qty = Math.min(2000, Math.max(0, Math.floor(Number(it.qty) || 0)))
     if (!(w > 0) || !(h > 0) || !qty) continue
     const fits = (w <= width + EPS && h <= maxLength + EPS) || (rotate && h <= width + EPS && w <= maxLength + EPS)
     if (!fits) { tooBig.push(i); continue }
-    for (let k = 0; k < qty && boxes.length < 4000; k++) boxes.push({ i, w, h })
+    for (let k = 0; k < qty; k++) { if (boxes.length < 4000) boxes.push({ i, w, h }); else left++ }
   }
   boxes.sort((a, b) => Math.max(b.w, b.h) - Math.max(a.w, a.h) || b.w * b.h - a.w * a.h)
   const sheets = []
@@ -62,5 +62,5 @@ export function pack(items, { width = 22, maxLength = 100, gap = 0.25, rotate = 
   })
   const length = r3(out.reduce((t, s) => t + s.length, 0))
   const area = boxes.reduce((t, b) => t + b.w * b.h, 0)
-  return { sheets: out, count: boxes.length, length, used: length ? area / (width * length) : 0, tooBig }
+  return { sheets: out, count: boxes.length, length, used: length ? area / (width * length) : 0, tooBig, left }
 }

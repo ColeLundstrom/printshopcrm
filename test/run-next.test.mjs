@@ -27,3 +27,16 @@ test('matching setups are grouped only when it cannot make an urgent job late', 
 test('a rush job goes first and no due date goes last', () => {
   assert.deepEqual(run([job(1, { due_date: null, garment: 'A' }), job(2, { garment: 'B' }), job(3, { rush: 1, garment: 'C' })]).ready.map((x) => x.id), [3, 2, 1])
 })
+test('a job whose print files still need a staff release is never called ready', () => {
+  const r = run([job(1, { release_needed: true }), job(2)])
+  assert.deepEqual([r.ready.map((x) => x.id), r.blocked.map((x) => x.id)], [[2], [1]]); assert.equal(r.blocked[0].waiting[0].key, 'release')
+})
+test('it agrees with the work ticket and the queue: no proof on file, a payment hold and rejected art all stop a job', () => {
+  assert.equal(gates(job(1, { art_count: 0, art_status: null }))[0].state, 'stop')
+  assert.equal(run([job(1, { payment_review: 'dispute', invoice_id: 4 })]).blocked[0].waiting[0].key, 'hold')
+  const r = run([job(1, { stage: 'production', art_status: 'rejected' })]); assert.equal(r.running[0].waiting[0].label, 'Customer asked for changes')
+})
+test('a short delivery is pointed out, and unconfirmed blanks are counted, never hidden', () => {
+  const r = run([job(1, { pieces: 100, po_ordered: 24, po_received: 24 }), job(2, { po_ordered: 0, po_received: 0 }), job(3)])
+  assert.equal(r.totals.ready, 3); assert.equal(r.totals.confirm_blanks, 2); assert.match(r.ready.find((x) => x.id === 1).ask[0].label, /24 blanks in for 100/)
+})

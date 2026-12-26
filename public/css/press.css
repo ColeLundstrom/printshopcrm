@@ -32,6 +32,7 @@
 .btn { border-radius: 8px; }
 .trialbar[hidden] { display: none; }
 table.tbl th { text-transform: none; letter-spacing: 0; font-size: var(--fs-2xs); font-weight: 600; }
+:root[data-theme="light"] .pill.red { color: color-mix(in srgb, var(--red) 88%, #000); }
 .pill { text-transform: none; letter-spacing: 0; font-weight: 600; white-space: nowrap; }
 .tdy-head h1 { font-size: 30px; letter-spacing: -.03em; }
 .board .col { background: transparent; border: 0; border-top: 3px solid var(--line-2); border-radius: 0; }
@@ -140,4 +141,4 @@ table.tbl th { text-transform: none; letter-spacing: 0; font-size: var(--fs-2xs)
 .mi-how ol { margin: 0; padding-left: 20px; display: grid; gap: var(--sp-4); line-height: 1.55; }
 
 @media (max-width: 1100px) { .st, .rn, .hm { grid-template-columns: minmax(0, 1fr); } .st-stage { min-height: 380px; } }
-@media (max-width: 900px) { .sidebar { padding-top: 6px; } .st-tabs { width: 100%; } .st-tabs button { flex: 1; min-height: 44px; padding: 0 var(--sp-3); } .st-sw { width: 44px; height: 44px; } .st-item .f input { min-height: 44px; } .rn-top { gap: var(--sp-5); } .tdy-head h1, .rn-top h1 { font-size: 26px; } }
+@media (max-width: 900px) { .rn-why a, .rn-t { display: inline-flex; align-items: center; min-height: 44px; } .hm h2 a { min-height: 44px; display: inline-flex; align-items: center; } .sidebar { padding-top: 6px; } .st-tabs { width: 100%; } .st-tabs button { flex: 1; min-height: 44px; padding: 0 var(--sp-3); } .st-sw { width: 44px; height: 44px; } .st-item .f input { min-height: 44px; } .rn-top { gap: var(--sp-5); } .tdy-head h1, .rn-top h1 { font-size: 26px; } }

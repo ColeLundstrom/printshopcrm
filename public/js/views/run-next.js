@@ -1,4 +1,4 @@
-import { api, $, esc, setPage, fmtDate, empty } from '../core.js'
+import { api, $, esc, setPage, fmtDate, empty, routeToken, routeIsCurrent } from '../core.js'
 
 /** Run Next: the press list. Ready jobs in order, and one plain reason beside every job that is not. */
 const time = (m) => (m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ''}` : `${m}m`)
@@ -12,7 +12,9 @@ const why = (g, cls) => `<div class="rn-why ${cls}"><b>${esc(g.label)}</b><a hre
 
 export async function runNextView() {
   setPage('Run Next')
+  const nav = routeToken()
   const d = await api.get('/api/run-next')
+  if (!routeIsCurrent(nav)) return
   const t = d.totals
   const job = (r, n, showWhy) => {
     const [cls, label] = due(r)
@@ -20,12 +22,12 @@ export async function runNextView() {
       <a class="rn-t" href="#/jobs/${r.id}">${esc(r.title || r.job_number)}</a>${r.rush ? ' <span class="pill red">Rush</span>' : ''}
       <div class="rn-m">${meta(r)}</div>
       ${r.same_setup ? '<span class="rn-same">Same garment as the job above. No changeover.</span>' : ''}
-      ${showWhy ? r.waiting.map((g) => why(g, '')).join('') : r.ask.map((g) => why(g, 'ask')).join('')}
+      ${r.waiting.map((g) => why(g, '')).join('')}${showWhy ? '' : r.ask.map((g) => why(g, 'ask')).join('')}
     </div><span class="rn-due ${cls}">${esc(label)}</span></li>`
   }
   $('#view').innerHTML = `<header class="rn-top"><div>
-      <h1>${t.ready ? `${t.ready} job${t.ready === 1 ? '' : 's'} can print now` : 'Nothing is ready to print yet'}</h1>
-      <p>${t.ready ? `${t.ready_pieces.toLocaleString()} pieces${t.ready_minutes ? `, about ${time(t.ready_minutes)} of press time` : ''}. In order by date, with matching garments kept together when there is room.` : 'Every open job is waiting on something. The list below says what.'}</p></div></header>
+      <h1>${t.ready ? `${t.ready} job${t.ready === 1 ? ' is' : 's are'} cleared to print` : 'Nothing is ready to print yet'}</h1>
+      <p>${t.ready ? `${t.ready_pieces.toLocaleString()} pieces${t.ready_minutes ? `, about ${time(t.ready_minutes)} of press time` : ''}. In order by date, with matching garments kept together when there is room.${t.confirm_blanks ? ` Check the blanks for ${t.confirm_blanks === t.ready ? (t.ready === 1 ? 'it' : 'them') : t.confirm_blanks} first: they are not recorded as in.` : ''}` : 'Every open job is waiting on something. The list below says what.'}</p></div></header>
     <div class="rn">
       <section aria-labelledby="rn-ready"><h2 id="rn-ready">Print these, in this order</h2>
         ${d.ready.length ? `<ol class="rn-list">${d.ready.map((r, i) => job(r, i + 1, false)).join('')}</ol>` : empty('run', 'Nothing ready', 'Approve art and check blanks in, and jobs move here by themselves.')}

@@ -2482,18 +2482,21 @@ app.get('/api/run-next', wrap((_req, res) => {
   const rows = all(`SELECT j.*, c.name AS contact_name, c.company, e.items AS est_items,
       (SELECT COUNT(*) FROM art_versions a WHERE a.job_id = j.id) AS art_count,
       (SELECT status FROM art_versions a WHERE a.job_id = j.id ORDER BY version DESC, id DESC LIMIT 1) AS art_status,
-      i.status AS invoice_status, i.amount_paid,
+      i.status AS invoice_status, i.amount_paid, i.payment_review,
       COALESCE(p.ordered,0) AS po_ordered, COALESCE(p.received,0) AS po_received, COALESCE(p.short,0) AS po_short
     FROM jobs j LEFT JOIN contacts c ON c.id = j.contact_id LEFT JOIN invoices i ON i.id = j.invoice_id
     LEFT JOIN estimates e ON e.id = j.estimate_id
     LEFT JOIN (SELECT o.job_id, SUM(l.qty_ordered) AS ordered, SUM(l.qty_received) AS received,
-        SUM(MAX(0, COALESCE(l.qty_ordered,0) - COALESCE(l.qty_received,0))) AS short
+        SUM(CASE WHEN o.status = 'closed' THEN 0 ELSE MAX(0, COALESCE(l.qty_ordered,0) - COALESCE(l.qty_received,0)) END) AS short
       FROM purchase_orders o JOIN po_lines l ON l.po_id = o.id WHERE COALESCE(o.status,'') NOT IN ('cancelled') GROUP BY o.job_id) p ON p.job_id = j.id
     WHERE j.status = 'active'`).map((j) => {
     const items = parse(j.est_items, [])
     const line = Array.isArray(items) ? items.find((it) => it && sizeTotal(it.sizes || {}) > 0) || {} : {}
     return { ...j, pieces: jobPieces(j), colors: colorsFromItems(items), garment: j.garment || line.garment || line.style || '' }
   })
+  // Same rule the work ticket uses: a job that needs a staff release is not ready without one.
+  const art = artProduction.readinessForJobs(rows.map((j) => j.id))
+  for (const j of rows) { const r = art.get(j.id); j.release_needed = !!r?.required && !r.technical_ready }
   res.json(runNext(rows, { today: todayIso(), minutesOf: (j) => (isScreenPrintMethod(j.decoration || '') ? jobMinutes(j, settings) : 0) }))
 }))
 
@@ -10708,8 +10711,8 @@ const faviconFor = (accent, letter) => `data:image/svg+xml,${encodeURIComponent(
 const editionCss = () => {
   if (EDITION !== 'lite') return ''
   const a = BRAND_ACCENT, a2 = '#3b82f6'
-  return `:root[data-theme="light"]{--accent:${a};--accent-2:${a2};--accent-dim:${a};--accent-glow:rgba(37,99,235,.12);--accent-ink:#ffffff}`
-    + `:root[data-theme="dark"]{--accent:${a2};--accent-2:#60a5fa;--accent-glow:rgba(59,130,246,.16)}`
+  return `:root[data-theme="light"]{--accent:${a};--accent-2:${a2};--accent-dim:${a};--accent-text:${a};--accent-glow:rgba(37,99,235,.12);--accent-ink:#ffffff}`
+    + `:root[data-theme="dark"]{--accent:${a2};--accent-2:#60a5fa;--accent-text:#93c5fd;--accent-glow:rgba(59,130,246,.16)}`
 }
 /**
  * Optional "hosted by" credit in the sidebar, for operators who run this for other people.

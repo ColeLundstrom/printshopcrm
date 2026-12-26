@@ -10,6 +10,12 @@ test('files are recognised from their headings, whatever order they are dropped 
   assert.equal(guessKind(['Style Number', 'Brand', 'Color', 'Case Price']).kind, 'skip'); assert.equal(guessKind(['ID', 'Payment Processor', 'Amount', 'Invoice #']).kind, 'skip')
   assert.equal(guessKind(['name', 'email', 'phone']).kind, 'contacts'); assert.equal(guessKind(['customer', 'order_number', 'grand_total']).kind, 'orders')
 })
+test('a list of money owed is never mistaken for a customer list, and order lines are never thrown away', async () => {
+  const { guessKind } = await import('../public/js/views/move-in.js')
+  assert.equal(guessKind(['Date', 'Num', 'Customer', 'Amount', 'Balance', 'Status']).kind, 'orders', 'QuickBooks invoice list')
+  assert.equal(guessKind(['Order Number', 'Customer', 'Style Number', 'Qty', 'Price']).kind, 'orders'); assert.equal(guessKind(['Customer', 'Style Number', 'Qty', 'Unit Price']).kind, 'orders')
+  assert.equal(guessKind(['Customer ID', 'First Name', 'Email', 'Status']).kind, 'contacts')
+})
 test('a failed check says what to do, and saved credentials are never shown as working', async () => {
   const { plainError } = await import('../public/js/views/connections.js')
   assert.match(plainError('535 5.7.8 Username and Password not accepted'), /app password/); assert.match(plainError('getaddrinfo ENOTFOUND smtp.gmial.com'), /typo/)
