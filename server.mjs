@@ -71,7 +71,9 @@ import {
 import { initAutomations, seedAutomations, listAutomations, needsSetup, fire, tick, TRIGGERS, ACTIONS, CONDITIONS, STARTER_AUTOMATIONS } from './lib/automations.mjs'
 import { parseIntake, aiStatus, draftReply, testAi, AI_PROVIDERS, DEFAULT_MODELS, parseSizeRun } from './lib/ai.mjs'
 import * as pipeline from './lib/pipeline.mjs'
-import { capacityReport, promise as capacityPromise, colorsFromItems } from './lib/capacity.mjs'
+import { capacityReport, promise as capacityPromise, colorsFromItems, jobMinutes, jobPieces } from './lib/capacity.mjs'
+import { runNext } from './lib/run-next.mjs'
+import { isScreenPrintMethod } from './public/js/shared/capacity-scope.js'
 import { reorderRadar, snoozeReorder, unsnoozeReorder } from './lib/reorder.mjs'
 import { estimateTermsIn, commercialEstimateChanged, invalidateEstimateApproval, recordEstimateApproval, estimateApprovalHistory, latestAcceptedEstimate, assertEstimateRevision } from './lib/estimate-approvals.mjs'
 import { qrSvg } from './lib/qr.mjs'
@@ -2473,6 +2475,27 @@ const activeJobsForCapacity = () => {
       workflow_enrolled:j.workflow_id != null,workflow_tasks:tasks.get(j.id) || [],
     }))
 }
+
+/** Run Next: what is ready to print, in what order, and what each blocked job waits for. Read-only. */
+app.get('/api/run-next', wrap((_req, res) => {
+  const settings = getSettings()
+  const rows = all(`SELECT j.*, c.name AS contact_name, c.company, e.items AS est_items,
+      (SELECT COUNT(*) FROM art_versions a WHERE a.job_id = j.id) AS art_count,
+      (SELECT status FROM art_versions a WHERE a.job_id = j.id ORDER BY version DESC, id DESC LIMIT 1) AS art_status,
+      i.status AS invoice_status, i.amount_paid,
+      COALESCE(p.ordered,0) AS po_ordered, COALESCE(p.received,0) AS po_received, COALESCE(p.short,0) AS po_short
+    FROM jobs j LEFT JOIN contacts c ON c.id = j.contact_id LEFT JOIN invoices i ON i.id = j.invoice_id
+    LEFT JOIN estimates e ON e.id = j.estimate_id
+    LEFT JOIN (SELECT o.job_id, SUM(l.qty_ordered) AS ordered, SUM(l.qty_received) AS received,
+        SUM(MAX(0, COALESCE(l.qty_ordered,0) - COALESCE(l.qty_received,0))) AS short
+      FROM purchase_orders o JOIN po_lines l ON l.po_id = o.id WHERE COALESCE(o.status,'') NOT IN ('cancelled') GROUP BY o.job_id) p ON p.job_id = j.id
+    WHERE j.status = 'active'`).map((j) => {
+    const items = parse(j.est_items, [])
+    const line = Array.isArray(items) ? items.find((it) => it && sizeTotal(it.sizes || {}) > 0) || {} : {}
+    return { ...j, pieces: jobPieces(j), colors: colorsFromItems(items), garment: j.garment || line.garment || line.style || '' }
+  })
+  res.json(runNext(rows, { today: todayIso(), minutesOf: (j) => (isScreenPrintMethod(j.decoration || '') ? jobMinutes(j, settings) : 0) }))
+}))
 
 app.get('/api/capacity', wrap((req, res) => {
   res.json({...capacityReport(activeJobsForCapacity(), getSettings(), { days: 14 }),can_manage:hasRole(req,'manager')})

@@ -1,0 +1,288 @@
+import { api, $, $$, esc, setPage, toast, go, guardLeave, confirmModal, money } from '../core.js'
+import { readBackground, removeBackground, cleanEdges, artBounds, crop, mainColors, printCheck } from '../shared/artlab.js'
+import { pack } from '../shared/packer.js'
+import { pngFromBands } from '../shared/pngstream.js'
+import { addPngDpi, canvasToPngBlob } from '../shared/dtftrim.js'
+import { GARMENTS, GARMENT_COLORS, drawGarment } from '../shared/garments.js'
+
+/**
+ * Studio: one place for everything that happens to art between "here's our logo" and the press.
+ * Drop a file, see what is wrong with it, fix it, see it on the shirt at real size, put it on a
+ * roll, save it to the job. It replaces four separate tools, which all still work at their old
+ * addresses. Art stays on this device until it is saved to a job.
+ */
+const MAX_PIXELS = 24e6
+const DPI = 300
+let S = null
+const fresh = () => ({ tab: 'art', file: null, original: null, art: null, steps: [], bg: null, colors: [], faint: 0, interior: 0, widthIn: 10,
+  garment: 'tee', color: GARMENT_COLORS[1][1], spot: 'front', dx: 0, dy: 0, roll: [], width: 22, gap: 0.25, maxLen: 100, rotate: true, rate: 0, min: 0, job: null, dirty: false, busy: false })
+const toCanvas = (img) => { const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d').putImageData(new ImageData(img.data, img.width, img.height), 0, 0); return c }
+const r2 = (n) => Math.round(n * 100) / 100
+const heightIn = (d = S) => r2(d.widthIn * d.art.height / d.art.width)
+const ICON = { ok: 'check', warn: 'alert', stop: 'x' }
+
+export async function studioView() {
+  S = fresh()
+  const mine = S
+  setPage('Studio')
+  const jobId = new URLSearchParams(location.hash.split('?')[1] || '').get('job')
+  $('#view').innerHTML = `<div class="st"><div>
+      <div class="st-tabs" role="tablist" aria-label="Studio">${[['art', 'Artwork'], ['mockup', 'On the garment'], ['roll', 'Print sheet']].map(([k, n]) => `<button type="button" role="tab" id="st-t-${k}" data-tab="${k}" aria-controls="st-stage" aria-selected="${k === 'art'}">${n}</button>`).join('')}</div>
+      <div class="st-stage" id="st-stage" role="tabpanel" aria-labelledby="st-t-art"></div></div>
+    <aside class="st-side" id="st-side" aria-label="Tools"></aside></div>`
+  for (const b of $$('.st-tabs button')) b.onclick = () => { S.tab = b.dataset.tab; draw() }
+  guardLeave((to) => { if (!mine.dirty || S !== mine) return true; confirmModal('Leave the Studio?', 'This art is only on your screen until you save or download it.', () => { mine.dirty = false; go(to) }, 'Leave'); return false })
+  draw()
+  const [set, board] = await Promise.all([api.get('/api/settings').catch(() => null), api.get('/api/board').catch(() => null)])
+  if (S !== mine) return
+  const s = set?.settings || {}
+  S.width = Number(s.dtf_sheet_width) || 22; S.rate = Number(s.dtf_price_per_inch) || 0; S.min = Number(s.dtf_min_charge) || 0
+  S.jobs = (board?.columns || []).flatMap((c) => c.jobs).sort((a, b) => b.id - a.id)
+  if (jobId) S.job = S.jobs.find((j) => String(j.id) === jobId) || null
+  draw()
+}
+
+/* ---------- loading and fixing ---------- */
+async function open(file) {
+  if (!file) return
+  const mine = S
+  if (/\.(ai|eps|psd|pdf)$/i.test(file.name)) return toast('Export that as a PNG or SVG first. The Studio opens PNG, JPG, WebP and SVG.', true)
+  try {
+    const url = URL.createObjectURL(file), img = new Image()
+    await new Promise((ok, no) => { img.onload = ok; img.onerror = () => no(new Error('That file would not open. Export it again as a PNG.')); img.src = url })
+    let w = img.naturalWidth || 1200, h = img.naturalHeight || 1200
+    // Vector art has no pixels of its own, so draw it big enough for a full front at 300 DPI.
+    if (/svg/.test(file.type) || /\.svg$/i.test(file.name)) { const k = 3600 / Math.max(w, h); w = Math.round(w * k); h = Math.round(h * k) }
+    if (w * h > MAX_PIXELS) { URL.revokeObjectURL(url); throw new Error(`That image is very large (${w} × ${h}). Resize it to under 24 megapixels first.`) }
+    const c = document.createElement('canvas'); c.width = w; c.height = h
+    const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0, w, h); URL.revokeObjectURL(url)
+    const d = x.getImageData(0, 0, w, h), art = { width: w, height: h, data: d.data }
+    if (S !== mine) return
+    if (!artBounds(art)) throw new Error('That file is completely empty.')
+    Object.assign(S, { file, original: art, art, steps: [], interior: 0, dirty: true, dx: 0, dy: 0, tab: 'art' })
+    S.widthIn = Math.min(GARMENTS[S.garment].spots[S.spot].w, 12)
+    inspect(); draw()
+  } catch (e) { toast(e.message, true) }
+}
+function inspect() {
+  S.bg = readBackground(S.art); S.colors = S.bg.transparent ? mainColors(S.art) : mainColors(S.bg.flat ? removeBackground(S.art, { color: S.bg.color }).image : S.art)
+  let faint = 0; const d = S.art.data; for (let i = 3; i < d.length; i += 4) if (d[i] > 0 && d[i] < 40) faint++
+  S.faint = faint > S.art.width * S.art.height * 0.0002 ? faint : 0
+  S.preview = null; S.thumb = null
+}
+function apply(name, img, extra = {}) { S.steps.push({ name, art: S.art, interior: S.interior }); S.art = img; Object.assign(S, extra); S.dirty = true; inspect(); draw() }
+function removeBg(holes) {
+  const r = removeBackground(S.art, { holes }), b = artBounds(cleanEdges(r.image).image)
+  if (!b) return toast('That would remove the whole design, so nothing was changed.', true)
+  apply(holes ? 'Background and insides removed' : 'Background removed', r.image, { interior: r.interior > S.art.width * S.art.height * 0.0005 ? r.interior : 0 })
+}
+function fixAll() {
+  let img = S.art, interior = S.interior; const did = []
+  const bg = readBackground(img)
+  if (!bg.transparent && bg.flat) { const r = removeBackground(img, { color: bg.color }); if (artBounds(cleanEdges(r.image).image)) { img = r.image; interior = r.interior > img.width * img.height * 0.0005 ? r.interior : 0; did.push('background removed') } }
+  const c = cleanEdges(img); if (c.faint) did.push('edges cleaned'); img = c.image
+  const b = artBounds(img); let widthIn = S.widthIn
+  // Trimming must not make the print bigger: keep the inches each pixel stood for.
+  if (b && (b.w < img.width || b.h < img.height)) { widthIn = r2(S.widthIn * b.w / img.width); img = crop(img, b); did.push('empty space trimmed') }
+  if (!did.length) return toast('Nothing to fix. This file is already clean.')
+  apply(`Fixed: ${did.join(', ')}`, img, { interior, widthIn }); toast(`Fixed: ${did.join(', ')}`)
+}
+const check = () => printCheck({ widthPx: S.art.width, heightPx: S.art.height, widthIn: S.widthIn, colors: S.colors, garment: S.color, background: S.bg, faint: S.faint, interior: S.interior })
+const source = () => (S.preview ||= toCanvas(S.art))
+
+/* ---------- screen ---------- */
+function draw() {
+  if (!$('#st-stage')) return
+  for (const b of $$('.st-tabs button')) b.setAttribute('aria-selected', String(b.dataset.tab === S.tab))
+  const stage = $('#st-stage'); stage.className = 'st-stage'; stage.setAttribute('aria-labelledby', `st-t-${S.tab}`); stage.style.removeProperty('--st-bg')
+  if (S.tab === 'roll') { drawRoll(); return sideRoll() }
+  if (!S.art) { dropZone(stage); $('#st-side').innerHTML = `<section class="st-sec"><h3>What happens here</h3><ol style="margin:0;padding-left:18px;display:grid;gap:var(--sp-4);line-height:1.5"><li>We check the file and tell you, in plain words, if it will print.</li><li>One button removes the background, cleans the edges and trims it.</li><li>See it on the garment at its real size.</li><li>Put it on a print sheet, or save it to the job.</li></ol><p class="st-note">Your art stays on this computer until you save it to a job. Your original file is never changed.</p></section>`; return }
+  if (S.tab === 'art') { drawArt(stage); sideArt() } else { drawMock(stage); sideMock() }
+}
+function dropZone(stage) {
+  stage.innerHTML = `<label class="st-drop"><input type="file" class="sr-only" id="st-in" accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg"><strong>Drop their artwork here</strong><p>PNG, JPG, WebP or SVG. A phone photo of a logo or a JPG off a website is fine, we will tell you if it is good enough.</p><span class="btn">Choose a file</span></label>`
+  $('#st-in').onchange = (e) => open(e.target.files[0]); wireDrop(stage, (f) => open(f[0]))
+}
+function wireDrop(stage, fn) {
+  stage.ondragover = (e) => { e.preventDefault(); stage.querySelector('.st-drop')?.classList.add('over') }
+  stage.ondragleave = () => stage.querySelector('.st-drop')?.classList.remove('over')
+  stage.ondrop = (e) => { e.preventDefault(); if (e.dataTransfer.files.length) fn([...e.dataTransfer.files]) }
+}
+function fit(w, h, W, H) { const k = Math.min(W / w, H / h); return [w * k, h * k] }
+function drawArt(stage) {
+  stage.classList.add('st-check'); if (S.bg.transparent) stage.style.background = S.color; else stage.style.background = ''
+  const W = Math.max(280, stage.clientWidth - 48), [w, h] = fit(S.art.width, S.art.height, W, 500), c = document.createElement('canvas'), dpr = Math.min(2, devicePixelRatio || 1)
+  c.width = w * dpr; c.height = h * dpr; c.style.width = `${w}px`; c.style.height = `${h}px`; c.setAttribute('role', 'img'); c.setAttribute('aria-label', 'The artwork as it will print')
+  const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(source(), 0, 0, c.width, c.height)
+  stage.replaceChildren(c); wireDrop(stage, (f) => open(f[0]))
+}
+function mockCanvas(W, H) {
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d')
+  x.fillStyle = '#e9ecf1'; x.fillRect(0, 0, W, H)
+  const spot = GARMENTS[S.garment].spots[S.spot], { k, ox, oy } = drawGarment(x, S.garment, S.color, W, H, { back: spot.back })
+  const w = S.widthIn * k, h = heightIn() * k, cx = ox + (spot.x + S.dx) * k, top = S.spot === 'front' || S.spot === 'back' ? oy + (spot.y + S.dy) * k - h / 2 : oy + (spot.y + S.dy) * k - h / 2
+  x.imageSmoothingQuality = 'high'; x.drawImage(source(), cx - w / 2, top, w, h)
+  return { c, k }
+}
+function drawMock(stage) {
+  const W = Math.max(300, stage.clientWidth), H = Math.min(640, Math.max(380, W * 0.86)), dpr = Math.min(2, devicePixelRatio || 1)
+  const { c, k } = mockCanvas(W * dpr, H * dpr); c.style.width = `${W}px`; c.style.height = `${H}px`; c.style.cursor = 'grab'; c.style.touchAction = 'none'; c.tabIndex = 0
+  c.setAttribute('role', 'img'); c.setAttribute('aria-label', 'Artwork on the garment at real size. Drag it, or use the arrow keys, to move it.')
+  c.onpointerdown = (e) => { c.setPointerCapture(e.pointerId); const x0 = e.clientX, y0 = e.clientY, dx = S.dx, dy = S.dy; let raf = 0
+    c.onpointermove = (m) => { S.dx = dx + (m.clientX - x0) * dpr / k; S.dy = dy + (m.clientY - y0) * dpr / k; S.dirty = true; cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { const n = mockCanvas(c.width, c.height).c; c.getContext('2d').drawImage(n, 0, 0) }) }
+    c.onpointerup = c.onpointercancel = () => { c.onpointermove = null } }
+  c.onkeydown = (e) => { const s = e.shiftKey ? 1 : 0.25, m = { ArrowLeft: [-s, 0], ArrowRight: [s, 0], ArrowUp: [0, -s], ArrowDown: [0, s] }[e.key]; if (!m) return; e.preventDefault(); S.dx += m[0]; S.dy += m[1]; c.getContext('2d').drawImage(mockCanvas(c.width, c.height).c, 0, 0) }
+  stage.replaceChildren(c); stage.ondrop = null
+}
+const verdict = () => { const v = check(); return `<section class="st-sec" aria-live="polite"><div class="st-verdict ${v.level}">${v.label}</div><ul class="st-lines">${v.lines.map((l) => `<li class="${l.level}"><svg viewBox="0 0 16 16" aria-hidden="true"><use href="#i-${ICON[l.level]}"></use></svg><span>${esc(l.text)}</span></li>`).join('')}</ul></section>` }
+const sizeBox = () => `<div class="st-two"><div class="field"><label for="st-w">Print width (in)</label><input class="input" id="st-w" type="number" min="0.5" max="60" step="0.25" value="${S.widthIn}"></div><div class="field"><label for="st-h">Height (in)</label><input class="input" id="st-h" type="number" min="0.5" max="100" step="0.25" value="${heightIn()}"></div></div>`
+const swatches = () => `<div class="st-row" role="group" aria-label="Garment colour">${GARMENT_COLORS.map(([n, c]) => `<button type="button" class="st-sw" style="background:${c}" data-color="${c}" title="${n}" aria-label="${n}" aria-pressed="${c === S.color}"></button>`).join('')}<label class="btn ghost sm">Other<input type="color" class="sr-only" id="st-color" value="${S.color}"></label></div>`
+function wireSize() {
+  $('#st-w').onchange = (e) => { S.widthIn = Math.min(60, Math.max(0.5, Number(e.target.value) || S.widthIn)); S.dirty = true; draw() }
+  $('#st-h').onchange = (e) => { const h = Math.min(100, Math.max(0.5, Number(e.target.value) || heightIn())); S.widthIn = r2(h * S.art.width / S.art.height); S.dirty = true; draw() }
+  for (const b of $$('.st-sw')) b.onclick = () => { S.color = b.dataset.color; draw() }
+  $('#st-color').onchange = (e) => { S.color = e.target.value; draw() }
+}
+function saveBox() {
+  const opts = (S.jobs || []).slice(0, 200).map((j) => `<option value="${j.id}"${S.job?.id === j.id ? ' selected' : ''}>${esc([j.job_number, j.title].filter(Boolean).join(' · '))}</option>`).join('')
+  return `<section class="st-sec"><h3>Finish</h3><div class="field"><label for="st-job">Save to a job</label><select class="input" id="st-job"><option value="">Choose a job…</option>${opts}</select></div>
+    <div class="st-row"><button class="btn" id="st-save"${S.job ? '' : ' disabled'}>Save proof and print file</button><button class="btn ghost" id="st-sheet">Add to print sheet</button></div>
+    <div class="st-row"><button class="btn ghost sm" id="st-dl">Download print file</button><button class="btn ghost sm" id="st-dlm">Download mockup</button></div></section>`
+}
+function wireSave() {
+  $('#st-job').onchange = (e) => { S.job = (S.jobs || []).find((j) => String(j.id) === e.target.value) || null; $('#st-save').disabled = !S.job }
+  $('#st-save').onclick = save
+  $('#st-sheet').onclick = () => { addToRoll({ name: S.file.name, art: S.art, widthIn: S.widthIn, qty: Math.max(1, S.job?.pieces || 1) }); S.tab = 'roll'; draw(); toast('Added to the print sheet') }
+  $('#st-dl').onclick = async () => download(await printFile(), `${base()}-${S.widthIn}x${heightIn()}in.png`)
+  $('#st-dlm').onclick = async () => download(await canvasToPngBlob(mockCanvas(1600, 1400).c), `${base()}-mockup.png`)
+}
+function sideArt() {
+  $('#st-side').innerHTML = `${verdict()}
+    <section class="st-sec"><h3>Fix it</h3><button class="btn primary big" id="st-fix" style="width:100%">Fix it for me</button>
+      <div class="st-row"><button class="btn ghost sm" id="st-bg"${S.bg.transparent ? ' disabled' : ''}>Remove background</button><button class="btn ghost sm" id="st-in2"${S.bg.transparent && !S.interior ? ' disabled' : ''}>Remove inside areas too</button><button class="btn ghost sm" id="st-edge">Clean edges</button></div>
+      ${S.steps.length ? `<p class="st-note">${esc(S.steps.at(-1).name)}.</p><div class="st-row"><button class="btn ghost sm" id="st-undo">Undo</button><button class="btn ghost sm" id="st-orig">Back to the original</button></div>` : '<p class="st-note">Nothing changes unless you press a button, and every fix can be undone.</p>'}</section>
+    <section class="st-sec"><h3>Size and garment colour</h3>${sizeBox()}<div style="height:var(--sp-5)"></div>${swatches()}
+      ${S.colors.length ? `<div style="height:var(--sp-6)"></div><div class="st-inks" aria-label="Main colours in the art">${S.colors.map((c) => `<span style="background:${c.hex}" title="${c.hex}, ${Math.round(c.share * 100)}%"></span>`).join('')}</div><p class="st-note">${S.colors.length >= 8 ? 'Many colours. DTF will suit this better than screen printing.' : `About ${S.colors.length} colour${S.colors.length === 1 ? '' : 's'}.`}</p>` : ''}</section>${saveBox()}
+    <button class="btn ghost" id="st-new">Open a different file</button>`
+  $('#st-fix').onclick = fixAll; $('#st-bg').onclick = () => removeBg(false)
+  $('#st-in2').onclick = () => { if (S.bg.transparent) { const o = S.steps.find((s) => /Background removed|background removed/.test(s.name)); if (!o) return; const r = removeBackground(o.art, { holes: true }).image, b = artBounds(cleanEdges(r).image); if (b) apply('Background and insides removed', r, { interior: 0 }) } else removeBg(true) }
+  $('#st-edge').onclick = () => { const c = cleanEdges(S.art); if (c.faint || c.firmed) apply('Edges cleaned', c.image); else toast('The edges are already clean.') }
+  if ($('#st-undo')) { $('#st-undo').onclick = () => { const s = S.steps.pop(); S.art = s.art; S.interior = s.interior; inspect(); draw() }; $('#st-orig').onclick = () => { S.steps = []; S.art = S.original; S.interior = 0; inspect(); draw() } }
+  $('#st-new').onclick = () => { S.art = null; S.file = null; draw() }
+  wireSize(); wireSave()
+}
+function sideMock() {
+  const g = GARMENTS[S.garment]
+  $('#st-side').innerHTML = `<section class="st-sec"><h3>Garment</h3><div class="st-two"><div class="field"><label for="st-g">Type</label><select class="input" id="st-g">${Object.entries(GARMENTS).map(([k, v]) => `<option value="${k}"${k === S.garment ? ' selected' : ''}>${v.name}</option>`).join('')}</select></div>
+      <div class="field"><label for="st-spot">Where</label><select class="input" id="st-spot">${Object.entries(g.spots).map(([k, v]) => `<option value="${k}"${k === S.spot ? ' selected' : ''}>${v.name}</option>`).join('')}</select></div></div><div style="height:var(--sp-5)"></div>${swatches()}</section>
+    <section class="st-sec"><h3>Real size</h3>${sizeBox()}<p class="st-note">Drawn to scale on an adult large. Drag the art to move it. <button class="btn ghost sm" id="st-center">Centre it</button></p></section>${verdict()}${saveBox()}
+    <p class="st-note">Need it on a real product photo? <a href="#/do/mockup" style="text-decoration:underline">Use your own photo</a>.</p>`
+  const place = () => { S.widthIn = GARMENTS[S.garment].spots[S.spot].w; S.dx = S.dy = 0; S.dirty = true; draw() }
+  $('#st-g').onchange = (e) => { S.garment = e.target.value; S.spot = Object.keys(GARMENTS[S.garment].spots)[0]; place() }
+  $('#st-spot').onchange = (e) => { S.spot = e.target.value; place() }
+  $('#st-center').onclick = () => { S.dx = S.dy = 0; draw() }
+  wireSize(); wireSave()
+}
+
+/* ---------- print sheet ---------- */
+function addToRoll({ name, art, widthIn, qty, job = '' }) { const c = toCanvas(art), t = document.createElement('canvas'), [w, h] = fit(art.width, art.height, 96, 96); t.width = w; t.height = h; t.getContext('2d').drawImage(c, 0, 0, w, h); S.roll.push({ id: Math.random().toString(36).slice(2), name, canvas: c, thumb: t.toDataURL(), widthIn, ratio: art.height / art.width, qty, job }); S.dirty = true }
+const plan = () => pack(S.roll.map((d) => ({ w: d.widthIn, h: d.widthIn * d.ratio, qty: d.qty })), { width: S.width, gap: S.gap, maxLength: S.maxLen, rotate: S.rotate })
+function paint(ctx, p, k, y0 = 0) {
+  const c = S.roll[p.i].canvas
+  ctx.save(); ctx.translate(p.x * k, p.y * k - y0)
+  if (p.rotated) { ctx.translate(p.w * k, 0); ctx.rotate(Math.PI / 2); ctx.drawImage(c, 0, 0, p.h * k, p.w * k) } else ctx.drawImage(c, 0, 0, p.w * k, p.h * k)
+  ctx.restore()
+}
+function drawRoll() {
+  const stage = $('#st-stage'); wireDrop(stage, addFiles)
+  if (!S.roll.length) { stage.innerHTML = `<label class="st-drop"><input type="file" class="sr-only" id="st-many" multiple accept="image/png,image/webp"><strong>Start a print sheet</strong><p>Drop finished PNGs here, add the art you just fixed, or pull in print files from open jobs so the whole roll gets used.</p><span class="btn">Choose PNGs</span></label>`; $('#st-many').onchange = (e) => addFiles([...e.target.files]); return }
+  stage.classList.add('roll'); stage.replaceChildren()
+  const p = plan(), W = Math.min(720, Math.max(260, stage.clientWidth - 40)), k = W / S.width
+  for (const [n, s] of p.sheets.entries()) {
+    const c = document.createElement('canvas'), H = Math.max(24, s.length * k), dpr = H < 7000 ? Math.min(2, devicePixelRatio || 1) : 1
+    c.width = W * dpr; c.height = H * dpr; c.style.cssText = `width:${W}px;height:${H}px;background:#8b93a1;border-radius:4px;margin-bottom:20px`; c.setAttribute('role', 'img'); c.setAttribute('aria-label', `Sheet ${n + 1}: ${s.placements.length} pieces, ${s.length} inches long`)
+    const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; for (const q of s.placements) paint(x, q, k * dpr); stage.append(c)
+  }
+}
+async function addFiles(files) {
+  for (const f of files.slice(0, 40)) {
+    try { const b = await createImageBitmap(f); if (b.width * b.height > MAX_PIXELS) throw new Error('is too large'); const c = document.createElement('canvas'); c.width = b.width; c.height = b.height; const x = c.getContext('2d'); x.drawImage(b, 0, 0); b.close(); const d = x.getImageData(0, 0, c.width, c.height); addToRoll({ name: f.name, art: { width: c.width, height: c.height, data: d.data }, widthIn: r2(Math.min(S.width, c.width / DPI)), qty: 1 }) } catch (e) { toast(`${f.name}: ${e.message || 'would not open'}`, true) }
+  }
+  S.tab = 'roll'; draw()
+}
+function sideRoll() {
+  const p = plan(), cost = S.rate ? Math.max(S.min, Math.ceil(p.length) * S.rate) : 0, spare = Math.max(0, S.width * p.length * (1 - p.used))
+  $('#st-side').innerHTML = `<section class="st-sec"><h3>On this sheet</h3><div class="st-items">${S.roll.map((d) => `<div class="st-item"><img src="${d.thumb}" alt=""><div><b title="${esc(d.name)}">${esc(d.name)}</b><div class="f"><label>Wide <input class="input" type="number" min="0.5" max="${S.width}" step="0.25" value="${d.widthIn}" data-w="${d.id}"></label><label>Copies <input class="input" type="number" min="1" max="2000" value="${d.qty}" data-q="${d.id}"></label></div></div><button class="btn ghost sm" data-x="${d.id}" aria-label="Remove ${esc(d.name)}">Remove</button></div>`).join('') || '<p class="dim">Nothing yet.</p>'}</div>
+      <div class="st-row"><label class="btn ghost sm">Add PNGs<input type="file" class="sr-only" id="st-more" multiple accept="image/png,image/webp"></label><button class="btn ghost sm" id="st-pull">Fill from open jobs</button></div></section>
+    <section class="st-sec"><h3>Roll</h3>${S.roll.length ? `<div class="st-big">${r2(p.length)}" of film</div><p class="st-note" style="margin-top:0">${p.count} pieces on ${p.sheets.length} sheet${p.sheets.length === 1 ? '' : 's'}. ${Math.round(p.used * 100)}% of the film is art${cost ? `. ${money(cost)} at your rate` : ''}.${spare > 60 && p.used < 0.8 ? ' There is room to add more without using more film.' : ''}</p>${p.tooBig.length ? `<p style="color:var(--red);font-size:var(--fs-sm)">${p.tooBig.map((i) => esc(S.roll[i].name)).join(', ')} will not fit on this roll. Make it smaller.</p>` : ''}` : ''}
+      <div class="st-two" style="margin-top:var(--sp-5)"><div class="field"><label for="st-rw">Roll width (in)</label><input class="input" id="st-rw" type="number" min="6" max="64" step="0.5" value="${S.width}"></div><div class="field"><label for="st-ml">Longest sheet (in)</label><input class="input" id="st-ml" type="number" min="12" max="240" value="${S.maxLen}"></div>
+      <div class="field"><label for="st-gap">Gap (in)</label><input class="input" id="st-gap" type="number" min="0" max="3" step="0.05" value="${S.gap}"></div><div class="field"><label for="st-rot">Turn to fit</label><select class="input" id="st-rot"><option value="1"${S.rotate ? ' selected' : ''}>Yes</option><option value=""${S.rotate ? '' : ' selected'}>No</option></select></div></div>
+      <div class="st-row" style="margin-top:var(--sp-6)"><button class="btn primary big" id="st-out" style="width:100%"${p.count && !p.tooBig.length ? '' : ' disabled'}>Download ${p.sheets.length > 1 ? `${p.sheets.length} sheets` : 'sheet'} at 300 DPI</button></div><div class="st-bar" hidden><i></i></div></section>`
+  const by = (id) => S.roll.find((d) => d.id === id)
+  for (const i of $$('[data-w]')) i.onchange = () => { by(i.dataset.w).widthIn = Math.max(0.5, Number(i.value) || 1); draw() }
+  for (const i of $$('[data-q]')) i.onchange = () => { by(i.dataset.q).qty = Math.min(2000, Math.max(1, Math.floor(Number(i.value) || 1))); draw() }
+  for (const b of $$('[data-x]')) b.onclick = () => { S.roll = S.roll.filter((d) => d.id !== b.dataset.x); draw() }
+  $('#st-more').onchange = (e) => addFiles([...e.target.files])
+  $('#st-pull').onclick = pullJobs
+  const num = (id, key, lo, hi) => { $(id).onchange = (e) => { S[key] = Math.min(hi, Math.max(lo, Number(e.target.value) || lo)); draw() } }
+  num('#st-rw', 'width', 6, 64); num('#st-ml', 'maxLen', 12, 240); num('#st-gap', 'gap', 0, 3); $('#st-rot').onchange = (e) => { S.rotate = !!e.target.value; draw() }
+  $('#st-out').onclick = () => exportSheets(p)
+}
+/** Print files the shop already saved on open jobs, so one roll serves several customers. */
+async function pullJobs() {
+  const btn = $('#st-pull'); btn.disabled = true; btn.textContent = 'Looking…'
+  let n = 0
+  try {
+    const open = (S.jobs || []).filter((j) => !['complete', 'shipping', 'qc'].includes(j.stage) && /dtf|transfer/i.test(j.decoration || '')).slice(0, 25)
+    for (const j of open) {
+      if (S.roll.some((d) => d.job === j.id)) continue
+      const a = await api.get(`/api/jobs/${j.id}/art-production`).catch(() => null)
+      for (const f of (a?.production_files || []).filter((x) => /png|webp/.test(x.mime))) {
+        const r = await fetch(`/api/jobs/${j.id}/art-assets/${f.id}/download`, { credentials: 'same-origin' }); if (!r.ok) continue
+        const b = await createImageBitmap(await r.blob()); if (b.width * b.height > MAX_PIXELS) { b.close(); continue }
+        const c = document.createElement('canvas'); c.width = b.width; c.height = b.height; const x = c.getContext('2d'); x.drawImage(b, 0, 0); b.close(); const d = x.getImageData(0, 0, c.width, c.height)
+        const inches = Number((/-(\d+(?:\.\d+)?)x\d+(?:\.\d+)?in/i.exec(f.original_name) || [])[1]) || c.width / DPI
+        addToRoll({ name: `${j.job_number} ${f.original_name}`, art: { width: c.width, height: c.height, data: d.data }, widthIn: r2(Math.min(S.width, inches)), qty: Math.max(1, j.pieces || 1), job: j.id }); n++
+      }
+    }
+    toast(n ? `Added ${n} design${n === 1 ? '' : 's'} from open jobs` : 'No open DTF jobs have a saved print file yet.')
+  } finally { draw() }
+}
+async function exportSheets(p) {
+  const btn = $('#st-out'), bar = $('.st-bar'), fill = bar.querySelector('i'); btn.disabled = true; btn.textContent = 'Building…'; bar.hidden = false
+  try {
+    for (const [n, s] of p.sheets.entries()) {
+      const width = Math.round(S.width * DPI), height = Math.max(1, Math.ceil(s.length * DPI)), c = document.createElement('canvas'), rows = 512; c.width = width; c.height = rows
+      const x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'
+      const blob = await pngFromBands({ width, height, dpi: DPI, bandRows: rows, onProgress: (v) => { fill.style.width = `${((n + v) / p.sheets.length) * 100}%` }, renderBand: async (y, count) => {
+        await new Promise((r) => setTimeout(r)); x.clearRect(0, 0, width, rows)
+        for (const q of s.placements) if ((q.y + q.h) * DPI > y - 2 && q.y * DPI < y + count + 2) paint(x, q, DPI, y)
+        return x.getImageData(0, 0, width, count).data } })
+      download(blob, `sheet-${n + 1}-${S.width}x${Math.ceil(s.length)}in-300dpi.png`)
+    }
+    toast('Print sheet downloaded at 300 DPI')
+  } catch (e) { toast(e.message, true) }
+  draw()
+}
+
+/* ---------- output ---------- */
+const base = () => (S.file?.name || 'art').replace(/\.[^.]+$/, '').replace(/[^\w.-]+/g, '-').slice(0, 60) || 'art'
+/** The art as it stands, tagged with the DPI that makes it print at exactly the chosen width. */
+const printFile = async () => addPngDpi(await canvasToPngBlob(source()), S.art.width / S.widthIn)
+function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000) }
+async function save() {
+  if (!S.job || S.busy) return
+  const v = check(), run = async () => {
+    const mine = S; S.busy = true; const btn = $('#st-save'); if (btn) { btn.disabled = true; btn.textContent = 'Saving…' }
+    try {
+      const id = S.job.id, size = `${S.widthIn}x${heightIn()}in`
+      const fd = new FormData(); fd.append('file', new File([await canvasToPngBlob(mockCanvas(1600, 1400).c)], `${base()}-mockup.png`, { type: 'image/png' })); fd.append('notes', `${GARMENTS[S.garment].name}, ${GARMENTS[S.garment].spots[S.spot].name}, ${S.widthIn}" wide`)
+      await api.req('POST', `/api/jobs/${id}/art`, fd)
+      const state = await api.get(`/api/jobs/${id}/art-production`)
+      const pf = new FormData(); pf.append('role', 'production'); pf.append('revision', String(state.revision ?? '')); pf.append('file', new File([await printFile()], `${base()}-${size}.png`, { type: 'image/png' }))
+      await api.req('POST', `/api/jobs/${id}/art-assets`, pf)
+      mine.dirty = false; toast('Proof and print file saved. Send the proof when you are ready.'); go(`/jobs/${id}`)
+    } catch (e) { toast(e.message, true) } finally { mine.busy = false; if (S === mine) draw() }
+  }
+  if (v.level === 'stop') confirmModal('Save it anyway?', v.lines.filter((l) => l.level === 'stop').map((l) => l.text).join('. ') + '.', run, 'Save anyway'); else run()
+}
