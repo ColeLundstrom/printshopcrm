@@ -9,8 +9,8 @@
 export const TASKS = [
   { key: 'estimate', href: '#/do/estimate', ico: 'estimates', title: 'Make an estimate', sub: 'Pick the customer and the shirts. We do the math.', primary: true },
   { key: 'studio', href: '#/studio', ico: 'studio', title: 'Fix art and make a mockup', sub: 'Drop a logo. Clean it, size it, mock it up, gang it.', primary: true, pro: true },
-  { key: 'mockup', href: '#/do/mockup', ico: 'art', title: 'Mock up on your own photo', sub: 'Put their artwork on a product photo.', pro: true },
   { key: 'followups', href: '#/auto-follow-ups', ico: 'followups', title: 'Automatic follow-ups', sub: 'Chase quotes, proofs and invoices for you.', primary: true, manage: true },
+  { key: 'mockup', href: '#/do/mockup', ico: 'art', title: 'Mock up on your own photo', sub: 'Put their artwork on a product photo.', pro: true },
   { key: 'invoice', href: '#/do/invoice', ico: 'invoices', title: 'Bill a customer', sub: 'Turn an approved estimate into an invoice.' },
   { key: 'newjob', href: '#/do/job', ico: 'orders', title: 'Start a job', sub: 'No quote needed. Straight onto the board.', pro: true },
   { key: 'customer', href: '#/contacts?new=1', ico: 'customers', title: 'Add a customer', sub: 'Name and email is enough.' },
@@ -38,7 +38,7 @@ export function taskTiles(me, edition, { compact = false } = {}) {
   // Home with work waiting shows the three everyday tiles only; the rest are one click away under
   // the New button, which opens this same list on every screen.
   if (compact) return `<div class="task-grid small">${big.map(tile).join('')}</div>
-    ${small.length ? `<p class="dim" style="margin:var(--sp-4) 0 0;font-size:var(--fs-sm)"><button type="button" class="link" data-more-tasks style="background:none;border:0;padding:0;color:var(--accent-ink,var(--accent));cursor:pointer;font:inherit">${small.length} more things you can do →</button></p>` : ''}`
+    ${small.length ? `<p class="dim" style="margin:var(--sp-4) 0 0;font-size:var(--fs-sm)"><button type="button" class="link" data-more-tasks style="background:none;border:0;padding:0;color:var(--accent-text);cursor:pointer;font:inherit">${small.length} more things you can do →</button></p>` : ''}`
   return `<div class="task-grid big">${big.map(tile).join('')}</div>
     ${small.length ? `<div class="task-grid small">${small.map(tile).join('')}</div>` : ''}`
 }

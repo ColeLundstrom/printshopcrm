@@ -6,11 +6,11 @@ export const GARMENTS = {
   tee: { name: 'T-shirt', w: 34, h: 32, spots: {
     front: { name: 'Full front', x: 17, y: 13.2, w: 11 }, chest: { name: 'Left chest', x: 21.2, y: 8.6, w: 3.5 }, back: { name: 'Full back', x: 17, y: 12.6, w: 12, back: true } } },
   hoodie: { name: 'Hoodie', w: 38, h: 34, spots: {
-    front: { name: 'Front', x: 19, y: 14.6, w: 10 }, chest: { name: 'Left chest', x: 23.4, y: 11.2, w: 3.5 }, back: { name: 'Full back', x: 19, y: 16.5, w: 12, back: true } } },
+    front: { name: 'Front', x: 19, y: 16, w: 10, h: 11 }, chest: { name: 'Left chest', x: 23.4, y: 12.4, w: 3.5 }, back: { name: 'Full back', x: 19, y: 16.5, w: 12, back: true } } },
   tote: { name: 'Tote bag', w: 20, h: 28, spots: { front: { name: 'Front', x: 10, y: 18.6, w: 9 } } },
-  cap: { name: 'Cap', w: 12, h: 9, spots: { front: { name: 'Front', x: 6, y: 3.7, w: 4 } } },
+  cap: { name: 'Cap', w: 12, h: 9, spots: { front: { name: 'Front', x: 6, y: 3.55, w: 4, h: 2.2 } } },
 }
-export const GARMENT_COLORS = [['White', '#f7f7f5'], ['Black', '#17181a'], ['Navy', '#1b2440'], ['Grey', '#9b9ea3'], ['Red', '#b3202c'], ['Royal', '#1f49a8'], ['Forest', '#1f3d2f'], ['Sand', '#d6c8ad'], ['Pink', '#eab6c4'], ['Gold', '#e2a52a']]
+export const GARMENT_COLORS = [['White', '#f7f7f5'], ['Black', '#17181a'], ['Navy', '#1b2440'], ['Gray', '#9b9ea3'], ['Red', '#b3202c'], ['Royal', '#1f49a8'], ['Forest', '#1f3d2f'], ['Sand', '#d6c8ad'], ['Pink', '#eab6c4'], ['Gold', '#e2a52a']]
 const shapes = {
   tee(p, back) {
     p.moveTo(12, 2); if (back) p.quadraticCurveTo(17, 3.6, 22, 2); else p.quadraticCurveTo(17, 7.2, 22, 2)

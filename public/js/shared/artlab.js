@@ -188,13 +188,15 @@ export function printCheck({ widthPx, heightPx, widthIn, colors = [], garment = 
     : { key: 'bg', level: 'warn', text: 'Looks like a photo or a busy background. Cut it out by hand if only part of it should print' })
   else lines.push({ key: 'bg', level: 'ok', text: 'Background is clear' })
   const g = fromHex(garment)
-  const lost = colors.filter((c) => colorDistance(...c.rgb, ...g) < 90)
+  // Close in colour, or close in brightness and dark or light together: navy on black is "a
+  // different colour" and still cannot be seen from three feet away.
+  const lost = colors.filter((c) => { const d = colorDistance(...c.rgb, ...g); return d < 90 || (d < 210 && contrast(c.rgb, g) < 1.35) })
   const lostShare = lost.reduce((s, c) => s + c.share, 0)
-  if (lostShare > 0.5) lines.push({ key: 'show', level: 'stop', text: 'Most of this art is the same colour as the garment. It will disappear' })
-  else if (lostShare > 0.03) lines.push({ key: 'show', level: 'warn', text: `${Math.round(lostShare * 100)}% of the art matches the garment colour and will not show` })
-  else if (colors.length) lines.push({ key: 'show', level: 'ok', text: 'Every colour shows on this garment' })
+  if (lostShare > 0.5) lines.push({ key: 'show', level: 'stop', text: 'Most of this art is the same color as the garment. It will disappear' })
+  else if (lostShare > 0.03) lines.push({ key: 'show', level: 'warn', text: `${Math.round(lostShare * 100)}% of the art is too close to the garment color to see` })
+  else if (colors.length) lines.push({ key: 'show', level: 'ok', text: 'Every color shows on this garment' })
   if (faint > 0) lines.push({ key: 'faint', level: 'warn', text: 'Has faint see-through pixels that print as a white haze. Clean the edges' })
-  if (interior > 0) lines.push({ key: 'interior', level: 'warn', text: 'Some background colour is left inside the art. Keep it if it is meant to print' })
+  if (interior > 0) lines.push({ key: 'interior', level: 'warn', text: 'Some background color is left inside the art. Keep it if it is meant to print' })
   const level = lines.some((l) => l.level === 'stop') ? 'stop' : lines.some((l) => l.level === 'warn') ? 'warn' : 'ok'
   return { level, dpi, sharpAt, lines, label: { ok: 'Ready to print', warn: 'Check these first', stop: 'Do not print yet' }[level] }
 }

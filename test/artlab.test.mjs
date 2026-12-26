@@ -57,6 +57,8 @@ test('the print check stops the four mistakes that ruin jobs', () => {
   assert.equal(printCheck({ widthPx: 3600, widthIn: 12, colors: white, garment: '#ffffff' }).level, 'stop', 'white on white')
   assert.equal(printCheck({ widthPx: 3600, widthIn: 12, colors: white, garment: '#111111', background: { transparent: false, flat: true } }).level, 'stop', 'leftover box')
   assert.equal(printCheck({ widthPx: 3600, widthIn: 12, colors: white, garment: '#111111', faint: 20 }).level, 'warn', 'haze')
+  assert.equal(printCheck({ widthPx: 3600, widthIn: 12, colors: [{ rgb: [20, 31, 89], share: .5 }, { rgb: [255, 255, 255], share: .5 }], garment: '#17181a' }).level, 'warn', 'navy on black')
+  assert.equal(printCheck({ widthPx: 3600, widthIn: 12, colors: [{ rgb: [200, 20, 30], share: 1 }], garment: '#17181a' }).level, 'ok', 'red on black')
   assert.equal(printCheck({ widthPx: 3000, widthIn: 12 }).sharpAt, 10)
   assert.ok(contrast([0, 0, 0], [255, 255, 255]) > 20)
   assert.equal(mainColors(ring()).length >= 2, true)

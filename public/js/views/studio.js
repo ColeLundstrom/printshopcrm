@@ -18,6 +18,7 @@ const fresh = () => ({ tab: 'art', file: null, original: null, art: null, steps:
   garment: 'tee', color: GARMENT_COLORS[1][1], spot: 'front', dx: 0, dy: 0, roll: [], width: 22, gap: 0.25, maxLen: 100, rotate: true, rate: 0, min: 0, job: null, dirty: false, busy: false })
 const toCanvas = (img) => { const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d').putImageData(new ImageData(img.data, img.width, img.height), 0, 0); return c }
 const r2 = (n) => Math.round(n * 100) / 100
+const spotWidth = () => { const p = GARMENTS[S.garment].spots[S.spot]; return r2(Math.min(p.w, p.h ? p.h * S.art.width / S.art.height : p.w)) }
 const heightIn = (d = S) => r2(d.widthIn * d.art.height / d.art.width)
 const ICON = { ok: 'check', warn: 'alert', stop: 'x' }
 
@@ -60,7 +61,7 @@ async function open(file) {
     if (S !== mine) return
     if (!artBounds(art)) throw new Error('That file is completely empty.')
     Object.assign(S, { file, original: art, art, steps: [], interior: 0, dirty: true, dx: 0, dy: 0, tab: 'art' })
-    S.widthIn = Math.min(GARMENTS[S.garment].spots[S.spot].w, 12)
+    S.widthIn = Math.min(spotWidth(), 12)
     inspect(); draw()
   } catch (e) { toast(e.message, true) }
 }
@@ -94,7 +95,7 @@ const source = () => (S.preview ||= toCanvas(S.art))
 function draw() {
   if (!$('#st-stage')) return
   for (const b of $$('.st-tabs button')) b.setAttribute('aria-selected', String(b.dataset.tab === S.tab))
-  const stage = $('#st-stage'); stage.className = 'st-stage'; stage.setAttribute('aria-labelledby', `st-t-${S.tab}`); stage.style.removeProperty('--st-bg')
+  const stage = $('#st-stage'); stage.className = 'st-stage'; stage.setAttribute('aria-labelledby', `st-t-${S.tab}`); stage.style.background = ''
   if (S.tab === 'roll') { drawRoll(); return sideRoll() }
   if (!S.art) { dropZone(stage); $('#st-side').innerHTML = `<section class="st-sec"><h3>What happens here</h3><ol style="margin:0;padding-left:18px;display:grid;gap:var(--sp-4);line-height:1.5"><li>We check the file and tell you, in plain words, if it will print.</li><li>One button removes the background, cleans the edges and trims it.</li><li>See it on the garment at its real size.</li><li>Put it on a print sheet, or save it to the job.</li></ol><p class="st-note">Your art stays on this computer until you save it to a job. Your original file is never changed.</p></section>`; return }
   if (S.tab === 'art') { drawArt(stage); sideArt() } else { drawMock(stage); sideMock() }
@@ -120,7 +121,7 @@ function mockCanvas(W, H) {
   const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d')
   x.fillStyle = '#e9ecf1'; x.fillRect(0, 0, W, H)
   const spot = GARMENTS[S.garment].spots[S.spot], { k, ox, oy } = drawGarment(x, S.garment, S.color, W, H, { back: spot.back })
-  const w = S.widthIn * k, h = heightIn() * k, cx = ox + (spot.x + S.dx) * k, top = S.spot === 'front' || S.spot === 'back' ? oy + (spot.y + S.dy) * k - h / 2 : oy + (spot.y + S.dy) * k - h / 2
+  const w = S.widthIn * k, h = heightIn() * k, cx = ox + (spot.x + S.dx) * k, top = oy + (spot.y + S.dy) * k - h / 2
   x.imageSmoothingQuality = 'high'; x.drawImage(source(), cx - w / 2, top, w, h)
   return { c, k }
 }
@@ -136,7 +137,7 @@ function drawMock(stage) {
 }
 const verdict = () => { const v = check(); return `<section class="st-sec" aria-live="polite"><div class="st-verdict ${v.level}">${v.label}</div><ul class="st-lines">${v.lines.map((l) => `<li class="${l.level}"><svg viewBox="0 0 16 16" aria-hidden="true"><use href="#i-${ICON[l.level]}"></use></svg><span>${esc(l.text)}</span></li>`).join('')}</ul></section>` }
 const sizeBox = () => `<div class="st-two"><div class="field"><label for="st-w">Print width (in)</label><input class="input" id="st-w" type="number" min="0.5" max="60" step="0.25" value="${S.widthIn}"></div><div class="field"><label for="st-h">Height (in)</label><input class="input" id="st-h" type="number" min="0.5" max="100" step="0.25" value="${heightIn()}"></div></div>`
-const swatches = () => `<div class="st-row" role="group" aria-label="Garment colour">${GARMENT_COLORS.map(([n, c]) => `<button type="button" class="st-sw" style="background:${c}" data-color="${c}" title="${n}" aria-label="${n}" aria-pressed="${c === S.color}"></button>`).join('')}<label class="btn ghost sm">Other<input type="color" class="sr-only" id="st-color" value="${S.color}"></label></div>`
+const swatches = () => `<div class="st-row" role="group" aria-label="Garment color">${GARMENT_COLORS.map(([n, c]) => `<button type="button" class="st-sw" style="background:${c}" data-color="${c}" title="${n}" aria-label="${n}" aria-pressed="${c === S.color}"></button>`).join('')}<label class="btn ghost sm">Other<input type="color" class="sr-only" id="st-color" value="${S.color}"></label></div>`
 function wireSize() {
   $('#st-w').onchange = (e) => { S.widthIn = Math.min(60, Math.max(0.5, Number(e.target.value) || S.widthIn)); S.dirty = true; draw() }
   $('#st-h').onchange = (e) => { const h = Math.min(100, Math.max(0.5, Number(e.target.value) || heightIn())); S.widthIn = r2(h * S.art.width / S.art.height); S.dirty = true; draw() }
@@ -159,10 +160,10 @@ function wireSave() {
 function sideArt() {
   $('#st-side').innerHTML = `${verdict()}
     <section class="st-sec"><h3>Fix it</h3><button class="btn primary big" id="st-fix" style="width:100%">Fix it for me</button>
-      <div class="st-row"><button class="btn ghost sm" id="st-bg"${S.bg.transparent ? ' disabled' : ''}>Remove background</button><button class="btn ghost sm" id="st-in2"${S.bg.transparent && !S.interior ? ' disabled' : ''}>Remove inside areas too</button><button class="btn ghost sm" id="st-edge">Clean edges</button></div>
+      <div class="st-row" style="margin-top:var(--sp-5)"><button class="btn ghost sm" id="st-bg"${S.bg.transparent ? ' disabled' : ''}>Remove background</button><button class="btn ghost sm" id="st-in2"${S.bg.transparent && !S.interior ? ' disabled' : ''}>Remove inside areas too</button><button class="btn ghost sm" id="st-edge">Clean edges</button></div>
       ${S.steps.length ? `<p class="st-note">${esc(S.steps.at(-1).name)}.</p><div class="st-row"><button class="btn ghost sm" id="st-undo">Undo</button><button class="btn ghost sm" id="st-orig">Back to the original</button></div>` : '<p class="st-note">Nothing changes unless you press a button, and every fix can be undone.</p>'}</section>
-    <section class="st-sec"><h3>Size and garment colour</h3>${sizeBox()}<div style="height:var(--sp-5)"></div>${swatches()}
-      ${S.colors.length ? `<div style="height:var(--sp-6)"></div><div class="st-inks" aria-label="Main colours in the art">${S.colors.map((c) => `<span style="background:${c.hex}" title="${c.hex}, ${Math.round(c.share * 100)}%"></span>`).join('')}</div><p class="st-note">${S.colors.length >= 8 ? 'Many colours. DTF will suit this better than screen printing.' : `About ${S.colors.length} colour${S.colors.length === 1 ? '' : 's'}.`}</p>` : ''}</section>${saveBox()}
+    <section class="st-sec"><h3>Size and garment color</h3>${sizeBox()}<div style="height:var(--sp-5)"></div>${swatches()}
+      ${S.colors.length ? `<div style="height:var(--sp-6)"></div><div class="st-inks" aria-label="Main colors in the art">${S.colors.map((c) => `<span style="background:${c.hex}" title="${c.hex}, ${Math.round(c.share * 100)}%"></span>`).join('')}</div><p class="st-note">${S.colors.length >= 8 ? 'Many colors. DTF will suit this better than screen printing.' : `About ${S.colors.length} color${S.colors.length === 1 ? '' : 's'}.`}</p>` : ''}</section>${saveBox()}
     <button class="btn ghost" id="st-new">Open a different file</button>`
   $('#st-fix').onclick = fixAll; $('#st-bg').onclick = () => removeBg(false)
   $('#st-in2').onclick = () => { if (S.bg.transparent) { const o = S.steps.find((s) => /Background removed|background removed/.test(s.name)); if (!o) return; const r = removeBackground(o.art, { holes: true }).image, b = artBounds(cleanEdges(r).image); if (b) apply('Background and insides removed', r, { interior: 0 }) } else removeBg(true) }
@@ -175,9 +176,9 @@ function sideMock() {
   const g = GARMENTS[S.garment]
   $('#st-side').innerHTML = `<section class="st-sec"><h3>Garment</h3><div class="st-two"><div class="field"><label for="st-g">Type</label><select class="input" id="st-g">${Object.entries(GARMENTS).map(([k, v]) => `<option value="${k}"${k === S.garment ? ' selected' : ''}>${v.name}</option>`).join('')}</select></div>
       <div class="field"><label for="st-spot">Where</label><select class="input" id="st-spot">${Object.entries(g.spots).map(([k, v]) => `<option value="${k}"${k === S.spot ? ' selected' : ''}>${v.name}</option>`).join('')}</select></div></div><div style="height:var(--sp-5)"></div>${swatches()}</section>
-    <section class="st-sec"><h3>Real size</h3>${sizeBox()}<p class="st-note">Drawn to scale on an adult large. Drag the art to move it. <button class="btn ghost sm" id="st-center">Centre it</button></p></section>${verdict()}${saveBox()}
+    <section class="st-sec"><h3>Real size</h3>${sizeBox()}<p class="st-note">Drawn to scale on an adult large. Drag the art to move it. <button class="btn ghost sm" id="st-center">Center it</button></p></section>${verdict()}${saveBox()}
     <p class="st-note">Need it on a real product photo? <a href="#/do/mockup" style="text-decoration:underline">Use your own photo</a>.</p>`
-  const place = () => { S.widthIn = GARMENTS[S.garment].spots[S.spot].w; S.dx = S.dy = 0; S.dirty = true; draw() }
+  const place = () => { S.widthIn = spotWidth(); S.dx = S.dy = 0; S.dirty = true; draw() }
   $('#st-g').onchange = (e) => { S.garment = e.target.value; S.spot = Object.keys(GARMENTS[S.garment].spots)[0]; place() }
   $('#st-spot').onchange = (e) => { S.spot = e.target.value; place() }
   $('#st-center').onclick = () => { S.dx = S.dy = 0; draw() }

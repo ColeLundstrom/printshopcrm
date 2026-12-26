@@ -82,7 +82,7 @@ export async function moveInView() {
     for (const f of ready) {
       try {
         const r = await send(f, false)
-        f.result = f.kind === 'contacts' ? `${r.created} customers added.${r.duplicates ? ` ${r.duplicates} were already here.` : ''}` : `${r.imported} orders added.${r.skipped_duplicates ? ` ${r.skipped_duplicates} were already here.` : ''}${r.unpaid_invoices ? ` ${r.unpaid_invoices} unpaid invoices are ready to collect.` : ''}`
+        f.result = f.kind === 'contacts' ? `${r.created} customers added.${r.duplicates ? ` ${r.duplicates} were already here.` : ''}` : `${r.imported} orders added.${r.skipped_duplicates ? ` ${r.skipped_duplicates} were already here.` : ''}${r.unpaid_invoices ? ` ${r.unpaid_invoices} with money still owed.` : ''}`
         f.state = 'done'; ok++
       } catch (e) { f.state = 'error'; f.error = e.message }
       draw()
