@@ -49,6 +49,7 @@ table.tbl th { text-transform: none; letter-spacing: 0; font-size: var(--fs-2xs)
 .hm-q a:focus-visible { outline: 0; box-shadow: var(--ring); border-radius: 6px; }
 .hm-q i { width: 8px; height: 8px; border-radius: 50%; background: var(--k, var(--txt-3)); }
 .hm-t { font-weight: 600; font-size: 15px; letter-spacing: -.005em; } .hm-s { color: var(--txt-2); font-size: var(--fs-sm); }
+#hm-more { margin-top: var(--sp-5); }
 .hm-do { color: var(--accent-text); font-weight: 600; font-size: var(--fs-sm); white-space: nowrap; }
 .hm-side { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: var(--sp-7); }
 .hm-side ol { list-style: none; margin: 0; padding: 0; } .hm-side li { border-top: 1px solid var(--line); padding: var(--sp-5) 0; } .hm-side li:first-child { border-top: 0; padding-top: 0; }

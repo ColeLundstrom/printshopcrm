@@ -47,18 +47,22 @@ export async function todayView() {
 
   const hour = new Date().getHours()
   const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
-  const name = (me.member?.name || me.shop_name || '').split(' ')[0]
+  // A person's first name, or the whole shop name: "Good morning, Rebel" is nobody.
+  const name = me.member?.name ? me.member.name.split(' ')[0] : me.shop_name || ''
   const p = d.pulse
 
   // What to do about it, in one or two words, so the queue reads as a list of moves.
   const DO = { collect: 'Collect', risk: 'Fix the date', approval: 'Nudge', floor: 'Open job', reply: 'Reply', followup: 'Follow up', bill: 'Bill it' }
   const row = (a) => `<li><a href="${a.href}"><i style="--k:${KIND_TINT[a.kind] || 'var(--txt-3)'}" aria-hidden="true"></i>
-    <span><span class="hm-t">${esc(a.title)}</span><br><span class="hm-s">${esc(a.sub)}</span></span><span class="hm-do">${DO[a.kind] || 'Open'}</span></a></li>`
+    <span><span class="hm-t">${esc(a.title)}</span><br><span class="hm-s">${esc(a.sub)}</span></span><span class="hm-do">${esc(a.do || DO[a.kind] || 'Open')}</span></a></li>`
+  // Seven fits a screen. The rest is one press away, and the heading still says how many there are.
+  const TOP = 7, total = Math.max(d.total || 0, d.actions.length)
 
-  const first = isFirstRun(lite, counts)
+  // Their first customer saying yes is not "nothing to do yet". Anything waiting ends the first run.
+  const first = isFirstRun(lite, counts) && !d.actions.length
   const pulse = lite ? litePulse(p, counts) : `<div class="tdy-pulse">
-      <a class="tdy-stat ${p.money_at_risk > 0 ? 'bad' : ''}" href="#/invoices"><div class="tdy-stat-v">${money0(p.money_at_risk)}</div><div class="tdy-stat-l">Money at risk</div></a>
-      <a class="tdy-stat ${p.jobs_at_risk ? 'warn' : ''}" href="#/capacity"><div class="tdy-stat-v">${p.jobs_at_risk}</div><div class="tdy-stat-l">Deadlines slipping</div></a>
+      <a class="tdy-stat ${p.money_at_risk > 0 ? 'bad' : ''}" href="#/invoices"><div class="tdy-stat-v">${money0(p.money_at_risk)}</div><div class="tdy-stat-l">Overdue to you</div></a>
+      <a class="tdy-stat ${p.jobs_at_risk ? 'warn' : ''}" href="#/capacity"><div class="tdy-stat-v">${p.jobs_at_risk}</div><div class="tdy-stat-l">Jobs that will be late</div></a>
       <a class="tdy-stat ${p.approvals ? 'warn' : ''}" href="#/art"><div class="tdy-stat-v">${p.approvals}</div><div class="tdy-stat-l">Proofs waiting</div></a>
       <a class="tdy-stat" href="#/board"><div class="tdy-stat-v">${p.due_week}</div><div class="tdy-stat-l">Due in 7 days${p.overdue_jobs ? ` · ${p.overdue_jobs} overdue` : ''}</div></a>
     </div>`
@@ -66,8 +70,8 @@ export async function todayView() {
   // Work that is waiting comes first: with twelve urgent items the queue used to start a full
   // phone screen and a half below ten launcher tiles. A quiet shop still leads with the tiles.
   const busy = !first && d.actions.length > 0
-  const queue = first ? '' : `<div class="${lite ? '' : 'hm'}"><section aria-labelledby="hm-need"><h2 id="hm-need">Needs you today${d.actions.length ? ` (${d.actions.length})` : ''}</h2>
-        ${d.actions.length ? `<ul class="hm-q">${d.actions.map(row).join('')}</ul>`
+  const queue = first ? '' : `<div class="${lite ? '' : 'hm'}"><section aria-labelledby="hm-need"><h2 id="hm-need">Needs you today${total ? ` (${total})` : ''}</h2>
+        ${d.actions.length ? `<ul class="hm-q" id="hm-q">${d.actions.slice(0, TOP).map(row).join('')}</ul>${d.actions.length > TOP ? `<button type="button" class="btn ghost" id="hm-more">Show ${d.actions.length - TOP} more</button>` : ''}`
           : empty('check', "You're all caught up", lite ? 'No overdue invoices and no estimates waiting. Nice.' : 'No overdue money, no slipping deadlines, no proofs waiting. Nice.')}</section>
       ${lite ? '' : '<section class="hm-side" id="hm-run" aria-labelledby="hm-run-h" hidden></section>'}</div>`
 
@@ -90,6 +94,7 @@ export async function todayView() {
     ${pulse}
     ${!lite && me.can_manage !== false && !first ? '<div id="tdy-insights"></div>' : ''}`
   if ($('#hm-run')) api.get('/api/run-next').then((r) => { const m = $('#hm-run'); if (m) { m.innerHTML = runCard(r); m.hidden = false } }).catch(() => {})
+  if ($('#hm-more')) $('#hm-more').onclick = (e) => { $('#hm-q').innerHTML = d.actions.map(row).join(''); e.currentTarget.remove(); if (total > d.actions.length) $('#hm-q').insertAdjacentHTML('afterend', `<p class="hm-s">${total - d.actions.length} more move up as you clear these.</p>`); $('#hm-q').children[TOP]?.querySelector('a')?.focus() }
   const more = $('[data-more-tasks]'); if (more) more.onclick = () => document.getElementById('new-trigger')?.click()
   // Action items are plain <a href="#/…"> links; the hash router handles them, no JS click handler needed.
   // The trend card loads after the queue paints: the queue is the job, the trends are context.

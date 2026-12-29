@@ -688,7 +688,16 @@ body.dragging { cursor: grabbing; user-select: none; }
 .bubble.out .bub-meta, .logmsg.agent .who { opacity: 1; }
 .ct-compose { border-top: 1px solid var(--line); padding: var(--sp-5) var(--sp-6); flex: none; background: var(--bg-2); }
 
-@media (max-width: 800px) { .convo { grid-template-columns: 1fr; height: auto; } .convo-thread { min-height: 60vh; } }
+.ct-back { display: none; }
+@media (max-width: 800px) {
+  .convo { grid-template-columns: 1fr; height: auto; }
+  .convo:not(.reading) .convo-thread, .convo.reading .convo-list { display: none; }
+  .convo-thread { height: calc(100dvh - 172px); min-height: 420px; }
+  .ct-back { display: grid; place-items: center; width: 40px; height: 44px; margin-left: calc(-1 * var(--sp-4)); font-size: 28px; line-height: 1; color: var(--accent-text); }
+  .convo-item { min-height: 64px; }
+}
+/* A heading sits over its numbers, not at the far side of the column from them. */
+table.tbl th.num, table.tbl th.r { text-align: right; }
 
 /* ---------- autopilot ---------- */
 
@@ -1300,6 +1309,22 @@ select:focus-visible, textarea:focus-visible, .chip:focus-visible, [tabindex]:fo
   /* Numeric fields read as a compact two-up grid so the card stays short. */
   table.tbl.stack td.num { display: inline-block; width: 48%; vertical-align: top; }
   table.tbl.stack td:empty { display: none; }
+  /* Estimates and invoices: who and how much, then number, state and date. Each one used to be a
+     270px card of labelled fields, so finding a quote on a phone was a 15,000px scroll. */
+  table.tbl.stack.doc-list, table.tbl.stack.doc-list tbody { display: block; }
+  table.tbl.stack.doc-list tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px var(--sp-5); margin: 0; padding: var(--sp-5) var(--sp-6); border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; }
+  table.tbl.stack.doc-list td, table.tbl.stack.doc-list td:first-child { display: block; width: auto; margin: 0; padding: 0; border: 0; font-size: var(--fs-sm); font-weight: 400; }
+  table.tbl.stack.doc-list td::before { display: none; }
+  table.tbl.stack.doc-list td.num { text-align: right; width: auto; }
+  .doc-list td[data-label="Customer"] { grid-area: 1 / 1; } .doc-list td[data-label="Customer"] > div:first-child { font-size: var(--fs-md); }
+  .doc-list td[data-label="Total"] { grid-area: 1 / 2; font-size: var(--fs-md) !important; font-weight: 650 !important; }
+  .doc-list td[data-label="Estimate"], .doc-list td[data-label="Invoice"] { grid-area: 2 / 1; color: var(--txt-2) !important; }
+  .doc-list td[data-label="Status"] { grid-area: 2 / 2; justify-self: end; }
+  .doc-list td[data-label="Items"] { grid-area: 3 / 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .doc-list td[data-label="Created"], .doc-list td[data-label="Due"] { grid-area: 3 / 2; }
+  .doc-list td[data-label="Balance"] { grid-area: 3 / 1; text-align: left !important; } .doc-list td[data-label="Balance"] strong::before { content: 'Owes '; }
+  .doc-list tr[data-owes="0"] td[data-label="Balance"], .doc-list td[data-label="Paid"] { display: none !important; }
+  .doc-list td[data-label="Due"] span::before { content: 'Due '; }
 }
 
 /* Pricing matrix: horizontal-scroll the grid rather than crushing it on small screens. */

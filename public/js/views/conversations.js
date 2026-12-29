@@ -22,9 +22,12 @@ function captureDraft(s) {
 }
 
 export async function conversationsView(contactId) {
-  setPage('Conversations')
+  setPage('Messages')
   if (screen) captureDraft(screen)
-  activeId = contactId ? +contactId : activeId
+  // A phone has room for the list or the conversation, not both. Opening Messages shows the list,
+  // instead of a stranger's thread below it that has just been marked as read.
+  const narrow = globalThis.matchMedia?.('(max-width: 800px)')?.matches
+  activeId = contactId ? +contactId : narrow ? null : activeId
   /**
    * Do not rebuild the shell when it is already on screen.
    *
@@ -56,6 +59,7 @@ export async function conversationsView(contactId) {
     screen.list = $('#convo-list'); screen.thread = $('#convo-thread'); screen.renderedId = null
     ++screen.threadRequest
   }
+  $('.convo')?.classList?.toggle('reading', !!activeId)
   const s = screen, request = ++s.viewRequest
   if (s.renderedId !== null && s.renderedId !== activeId) {
     s.renderedId = null
@@ -71,7 +75,7 @@ async function drawList(s) {
   const request = ++s.listRequest
   const d = await api.get('/api/conversations')
   if (!isCurrent(s) || request !== s.listRequest) return
-  if (!activeId && d.threads.length) activeId = d.threads[0].id
+  if (!activeId && d.threads.length && !globalThis.matchMedia?.('(max-width: 800px)')?.matches) activeId = d.threads[0].id
   $('#convo-list').innerHTML = d.threads.length ? d.threads.map((t) => `
     <div class="convo-item ${t.id === activeId ? 'on' : ''} ${t.unread ? 'unread' : ''}" role="button" tabindex="0" aria-label="Conversation with ${esc(t.name)}" data-c="${t.id}"${t.id === activeId ? ' aria-current="true"' : ''}>
       <div class="avatar">${esc(initials(t.name))}</div>
@@ -79,7 +83,7 @@ async function drawList(s) {
         <div class="ci-top"><span class="ci-name">${esc(t.name)}</span><span class="ci-time">${relTime(t.last_at)}</span></div>
         <div class="ci-preview">${t.last_dir === 'out' ? '<span class="dim">You: </span>' : ''}${esc((t.last_body || '').replace(/\n/g, ' ').slice(0, 60))}</div>
       </div>
-      ${t.unread ? `<span class="ci-badge" aria-label="${t.unread} unread">${t.unread}</span>` : `<span class="ci-ch" aria-hidden="true">${t.last_channel === 'sms' ? '✉' : '@'}</span>`}
+      ${t.unread ? `<span class="ci-badge" aria-label="${t.unread} unread">${t.unread}</span>` : `<span class="ci-ch" aria-hidden="true">${t.last_channel === 'sms' ? 'Text' : 'Email'}</span>`}
     </div>`).join('') : empty('conversations', 'No conversations', 'Send an estimate or a proof to start one.', '<a class="btn" href="#/autopilot">Create an estimate</a>')
   onOnce(s.list, '[data-c]', (_e, t) => go(`/conversations/${+t.dataset.c}`))
 }
@@ -95,6 +99,7 @@ async function drawThread(id, s) {
   const c = d.contact
   s.thread.innerHTML = `
     <div class="ct-head">
+      <a class="ct-back" href="#/conversations" aria-label="All messages">‹</a>
       <div class="avatar">${esc(initials(c.name))}</div>
       <div style="flex:1;min-width:0">
         <div style="font-weight:650">${esc(c.name)}</div>
@@ -109,14 +114,14 @@ async function drawThread(id, s) {
       </div>`).join('')}
     </div>
     <div class="ct-compose">
-      <p class="dim">Replies here go to the buyer: ${esc(c.email || 'no email saved')}. To contact accounts payable, open the invoice and use its saved billing recipient.</p>
+      <p class="dim">Goes to ${esc(c.email || 'nobody yet: no email saved')}. To reach their billing person, send from the invoice.</p>
       <div class="row" style="margin-bottom:7px">
         <div class="tabs" id="ct-channel" role="group" aria-label="Send this reply as">
-          <button type="button" data-ch="email" class="${channelWas === 'email' ? 'on' : ''}" aria-pressed="${channelWas === 'email'}">Email</button><button type="button" data-ch="sms" class="${channelWas === 'sms' ? 'on' : ''}" aria-pressed="${channelWas === 'sms'}">SMS</button>
+          <button type="button" data-ch="email" class="${channelWas === 'email' ? 'on' : ''}" aria-pressed="${channelWas === 'email'}">Email</button><button type="button" data-ch="sms" class="${channelWas === 'sms' ? 'on' : ''}" aria-pressed="${channelWas === 'sms'}">Text</button>
         </div>
         <div class="sp"></div>
         <button class="btn ghost sm" id="ct-ai" ${s.drafting.has(id) ? 'disabled' : ''}>${s.drafting.has(id) ? 'Drafting…' : 'Draft with AI'}</button>
-        ${window.__me?.single_tenant ? '<button class="btn ghost sm" id="ct-sim" title="Dev preview only — fakes a customer reply">Simulate reply</button>' : ''}
+        ${window.__me?.demo ? '<button class="btn ghost sm" id="ct-sim" title="Demo only — fakes a customer reply">Simulate reply</button>' : ''}
       </div>
       <textarea class="input" id="ct-text" aria-label="Reply to ${esc(c.name)}" placeholder="Write a reply…" style="min-height:70px"></textarea>
       ${s.errors.has(id) ? `<p role="alert" class="dim">${esc(s.errors.get(id))}</p>` : ''}

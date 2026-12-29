@@ -13,7 +13,7 @@ function fixture() {
   const view = { set innerHTML(value) { if (loading) loading.isConnected = false; html = value; loading = { isConnected: true, innerHTML: '' } }, get innerHTML() { return html } }
   const retry = {}, location = { hash: '#/books' }, window = { __me: { id: 1 } }
   const context = vm.createContext({ api: { get: (...args) => get(...args) }, $: selector => selector === '#view' ? view : selector === '#books-loading' ? loading : selector === '#books-retry' ? retry : null,
-    esc: escape, money: n => '$' + Number(n).toFixed(2), setPage() {}, onOnce() {}, empty: (_icon, title, detail) => title + detail, toast() {}, location, window })
+    esc: escape, fmtDate: d => String(d), money: n => '$' + Number(n).toFixed(2), setPage() {}, onOnce() {}, empty: (_icon, title, detail) => title + detail, toast() {}, location, window })
   vm.runInContext(source + '\nglobalThis.open=booksView;globalThis.render=render;', context)
   return { context, view, retry, location, window, setGet: fn => get = fn, loading: () => loading }
 }

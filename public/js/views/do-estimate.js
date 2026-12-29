@@ -1,5 +1,6 @@
 import { api, $, esc, money, setPage, toast, go, on, copyText, guardLeave, confirmModal } from '../core.js'
 import { customerPicker } from '../shared/customer-picker.js'
+import { plainPrintSpec } from '../shared/plain-words.js'
 import { fetchStock, knownStock, paintStock, stampSkus } from '../shared/stock.js'
 
 /**
@@ -250,7 +251,7 @@ function paintPrice() {
     <div class="price-sub">${p.pieces} piece${p.pieces === 1 ? '' : 's'} · ${money(p.per_piece)} each${p.totals.tax ? ` · incl. ${money(p.totals.tax)} tax` : ''}</div>
     <ul class="price-lines">${p.items.map((i) => {
       const qty = i.qty || Object.values(i.sizes || {}).reduce((a, n) => a + (Number(n) || 0), 0)
-      return `<li><span>${esc(i.description)}${i.sizes && sizesUnknown(state.order) ? ' <span class="dim">· sizes to come</span>' : ''}</span><span>${qty} × ${money(i.unit_price)}</span></li>`
+      return `<li><span>${esc(plainPrintSpec(i.description))}${i.sizes && sizesUnknown(state.order) ? ' <span class="dim">· sizes to come</span>' : ''}</span><span>${qty} × ${money(i.unit_price)}</span></li>`
     }).join('')}</ul>
     ${p.blank?.source === 'default' ? '<p class="guide-hint">Blank cost is your shop default. Connect a supplier in Setup for live prices.</p>' : ''}`
   $('#g-create').disabled = false
@@ -263,9 +264,10 @@ async function create() {
   if (!state.priced) return
   const btn = $('#g-create'); btn.disabled = true; btn.textContent = 'Creating…'
   const o = state.order
-  // The engine names the garment; the colour the shop typed belongs on the customer's line too.
+  // The engine names the garment; the colour the shop typed belongs on the customer's line too, as
+  // its own dash segment: that is where the purchase order looks for the color to buy.
   let items = state.priced.items.map((it, i) => (i === 0 && o.garment_color && !String(it.description).toLowerCase().includes(o.garment_color.toLowerCase())
-    ? { ...it, description: `${it.description.replace(/ — /, ` (${o.garment_color}) — `)}` } : it))
+    ? { ...it, description: it.description.replace(/ — /, () => ` — ${o.garment_color} — `) } : it))
   // "Don't know sizes yet": the pricing engine needs a grid to price, so it parks every piece in M,
   // and that reached the customer's estimate, the invoice and the job ticket as "48 M". Nobody
   // ordered 48 mediums. Send the line as a plain quantity and say the sizes are still to come.

@@ -5,6 +5,7 @@ import { recipientsPanel, bindRecipientEditor } from '../shared/billing-recipien
 import { api, $, $$, el, esc, money, money0, moneyShort, undoable, fmtDate, pill, setPage, empty, toast, go, on, formData, modal, closeModal, confirmModal, today , localDay, copyText, guardLeave, onOnce, onceClick, routeToken, routeIsCurrent } from '../core.js'
 import { COMMON_SIZES, SIZES, sizeTotal, sizeSummary, lineUpcharges, lineAmount, lineQty, lineUpcharge, computeTotals, jobCost, margin, marginVerdict, lineBlankCost, lineBlankCostKnown, guessColors, priceForMargin, raiseToSubtotal, valuePerHour } from '../shared/pricing.js'
 import { quoteModal } from './quote.js'
+import { plainPrintSpec } from '../shared/plain-words.js'
 import { fetchStock, knownStock, paintStock, stampSkus, stockLineText } from '../shared/stock.js'
 import { PAGE, listState, applyList, sortTh, toggleSort, listFoot } from '../shared/list-tools.js'
 import { intakeModal } from './intake.js'
@@ -28,12 +29,12 @@ export async function estimatesView() {
     $('#list').innerHTML = !rows.length
       ? empty('▤', 'No estimates', 'Quote a job and it shows up here.', '<a class="btn" href="#/do/estimate">Make an estimate</a>')
       : !r.matched ? empty('▤', 'Nothing matches', `No estimate matches “${esc(ls.q)}”. Try a customer name or an estimate number.`)
-      : `<table class="tbl stack">
+      : `<table class="tbl stack doc-list">
       <thead><tr>${sortTh('Estimate', 'number', ls)}${sortTh('Customer', 'customer', ls)}<th>Items</th>${sortTh('Status', 'status', ls)}${sortTh('Total', 'total', ls, 'num')}${sortTh('Created', 'created', ls, 'num')}</tr></thead>
       <tbody>${r.rows.map((e) => `<tr class="click" data-id="${e.id}">
         <td class="mono" data-label="Estimate" style="color:var(--txt)">${esc(e.estimate_number)}</td>
         <td data-label="Customer"><div style="font-weight:600">${esc(e.contact_name || '—')}</div><div class="dim" style="font-size:12px">${esc(e.company || '')}</div></td>
-        <td class="muted" data-label="Items" style="font-size:12.5px">${esc(e.items[0]?.description || '—')}${e.items.length > 1 ? ` <span class="dim">+${e.items.length - 1}</span>` : ''}</td>
+        <td class="muted" data-label="Items" style="font-size:12.5px">${esc(plainPrintSpec(e.items[0]?.description || '—'))}${e.items.length > 1 ? ` <span class="dim">+${e.items.length - 1}</span>` : ''}</td>
         <td data-label="Status">${pill(e.status)}</td>
         <td class="num" data-label="Total"><strong>${money(e.total)}</strong></td>
         <td class="num dim" data-label="Created" style="font-size:12px">${fmtDate(e.created_at)}</td>
@@ -45,7 +46,7 @@ export async function estimatesView() {
   const render = async () => { const mine = ++seq; const got = await api.get(`/api/estimates?status=${listFilter}`); if (mine !== seq || !routeIsCurrent(nav)) return; rows = got; ls.shown = PAGE; paint() }
 
   $('#view').innerHTML = `<div class="searchbar"><div class="tabs" id="tabs" role="group" aria-label="Filter estimates by status">
-      ${['all', 'draft', 'sent', 'approved'].map((s) => `<button type="button" data-s="${s}" class="${listFilter === s ? 'on' : ''}" aria-pressed="${listFilter === s}">${s[0].toUpperCase() + s.slice(1)}</button>`).join('')}
+      ${['all', 'draft', 'sent', 'approved', 'declined'].map((s) => `<button type="button" data-s="${s}" class="${listFilter === s ? 'on' : ''}" aria-pressed="${listFilter === s}">${s[0].toUpperCase() + s.slice(1)}</button>`).join('')}
     </div><div class="sp"></div><input class="input" id="list-q" type="search" placeholder="Search estimates or customers" aria-label="Search estimates" autocomplete="off"></div><div class="card" id="list"></div>`
   // Bound once. #list only has its innerHTML replaced by paint(), so binding this inside it
   // stacked a new listener per tab switch — the same doubling bug as the customer list.
@@ -887,7 +888,7 @@ export async function estimateDetailView(id) {
         <tbody>${e.items.map((i) => {
           const extra = lineUpcharge(i, up)
           return `<tr>
-          <td><div style="font-weight:600">${esc(i.description)}</div>
+          <td><div style="font-weight:600">${esc(plainPrintSpec(i.description))}</div>
             <div class="dim" style="font-size:12px">${esc([i.detail, i.decoration].filter(Boolean).join(' · '))}</div>
             ${i.sizes ? `<div class="sizetags">${sizeSummary(i.sizes).split(' / ').map((s) => `<span class="tag">${esc(s)}</span>`).join('')}</div>` : ''}</td>
           <td class="num" data-label="Qty">${lineQty(i)}</td><td class="num" data-label="Rate">${money(i.unit_price)}${extra ? `<div class="dim" style="font-size:10.5px">+${money(extra)} sizes</div>` : ''}${
@@ -1011,7 +1012,7 @@ function convertModal(e) {
     body: `<p class="muted" style="margin-bottom:15px;line-height:1.6">${lite
         ? `This creates an invoice for <strong>${money(e.total)}</strong> linked to this estimate, ready to send and take payment on.`
         : `This creates invoice for <strong>${money(e.total)}</strong>, opens a production job on the board, and links all three together.`}</p>
-      <div class="field"><label>${lite ? 'Order name' : 'Job title'}</label><input class="input" name="title" value="${esc(e.items[0]?.description || 'Custom order')}"></div>
+      <div class="field"><label>${lite ? 'Order name' : 'Job title'}</label><input class="input" name="title" value="${esc(plainPrintSpec(e.items[0]?.description || 'Custom order'))}"></div>
       <div class="field"><label for="convert-payment-term">Payment terms</label><select class="input" id="convert-payment-term" name="payment_term">${[
         ['due_on_receipt', 'Due on receipt'], ['net_15', 'Net 15'], ['net_30', 'Net 30'], ['net_45', 'Net 45'],
       ].map(([value, label]) => `<option value="${value}" ${value === (e.customer_payment_term || 'net_15') ? 'selected' : ''}>${label}</option>`).join('')}</select></div>
