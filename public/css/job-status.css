@@ -1,0 +1,58 @@
+/* The shop's own job statuses. Nine named colors, each mixed from one hue so light and dark stay
+   readable without a second list. */
+:is(.jst, .jst-dot, .cal-event).jst-gray { --js: #7b8494; }
+:is(.jst, .jst-dot, .cal-event).jst-blue { --js: #2f6fed; }
+:is(.jst, .jst-dot, .cal-event).jst-teal { --js: #0e9aa0; }
+:is(.jst, .jst-dot, .cal-event).jst-green { --js: #1f9d55; }
+:is(.jst, .jst-dot, .cal-event).jst-amber { --js: #c98a04; }
+:is(.jst, .jst-dot, .cal-event).jst-orange { --js: #dd6b20; }
+:is(.jst, .jst-dot, .cal-event).jst-red { --js: #d9363e; }
+:is(.jst, .jst-dot, .cal-event).jst-pink { --js: #d0428c; }
+:is(.jst, .jst-dot, .cal-event).jst-violet { --js: #7c4ddb; }
+.jst { display: inline-block; max-width: 100%; padding: 2px 9px; border-radius: 6px; font-size: var(--fs-2xs); font-weight: 650; line-height: 1.55; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  background: color-mix(in srgb, var(--js) 17%, var(--panel)); color: color-mix(in srgb, var(--js) 62%, var(--txt)); }
+.jst-dot { width: 16px; height: 16px; border-radius: 5px; background: var(--js); display: inline-block; flex: none; }
+
+/* On a card: a native select laid over a chip, so it is a real menu on a phone and with a keyboard. */
+.jmove { position: relative; display: inline-flex; max-width: 100%; margin-top: var(--sp-4); border-radius: 6px; }
+.jmove select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
+.jmove:focus-within { box-shadow: var(--ring); }
+.jmove-none { font-size: var(--fs-2xs); font-weight: 600; color: var(--txt-3); border: 1px dashed var(--line-2); border-radius: 6px; padding: 1px 9px; line-height: 1.55; }
+.jmove:hover .jmove-none { color: var(--txt); border-color: var(--txt-3); }
+/* Without statuses the menu is only worth the space where a card cannot be dragged. */
+.jmove.touch-only { display: none; }
+@media (hover: none), (max-width: 800px) { .jmove.touch-only { display: inline-flex; } .jmove .jst, .jmove-none { padding-block: 9px; } }
+
+/* Phone board: one column at a time, with the columns named across the top. */
+.col-jump { display: none; }
+@media (max-width: 800px) {
+  .col-jump { display: flex; gap: var(--sp-3); overflow-x: auto; margin: 0 calc(-1 * var(--sp-2)) var(--sp-4); padding: 2px var(--sp-2) var(--sp-3); scrollbar-width: none; }
+  .col-jump::-webkit-scrollbar { display: none; }
+  .col-jump button { flex: none; min-height: 40px; padding: 0 var(--sp-5); border: 1px solid var(--line-2); border-radius: 20px; background: var(--panel); color: var(--txt-2); font: inherit; font-size: var(--fs-sm); font-weight: 600; }
+  .col-jump button b { color: var(--txt); font-variant-numeric: tabular-nums; margin-left: 5px; }
+  .col-jump button[aria-current="true"] { background: var(--txt); color: var(--bg); border-color: var(--txt); }
+  .col-jump button[aria-current="true"] b { color: inherit; }
+  .col-jump button:focus-visible { outline: 0; box-shadow: var(--ring); }
+  #board { scroll-snap-type: x mandatory; }
+  #board .col { flex: 0 0 100%; max-height: none; scroll-snap-align: start; }
+  #board .col-b { overflow: visible; padding-inline: 0; }
+}
+
+/* Job page: the next step */
+.next-step { display: flex; align-items: center; gap: var(--sp-5); flex-wrap: wrap; margin-bottom: var(--sp-6); padding: var(--sp-5) var(--sp-6); background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 10px; }
+.next-step.stop { border-left-color: var(--red); } .next-step.ask { border-left-color: var(--amber); } .next-step.go { border-left-color: var(--ok); }
+.next-step span { color: var(--txt-2); font-size: var(--fs-sm); } .next-step strong { font-size: var(--fs-lg); letter-spacing: -.01em; flex: 1; min-width: 180px; }
+
+/* The screen that edits them */
+.js { max-width: 900px; }
+.js-top { margin-bottom: var(--sp-7); } .js-top h1 { font-size: 30px; letter-spacing: -.03em; margin: 0 0 var(--sp-3); } .js-top > p { color: var(--txt-2); max-width: 66ch; line-height: 1.55; margin: 0; }
+.js-start { display: flex; flex-wrap: wrap; gap: var(--sp-6); align-items: center; justify-content: space-between; margin-top: var(--sp-6); padding: var(--sp-5) var(--sp-6); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; } .js-start p { margin: 0; max-width: 56ch; line-height: 1.5; }
+.js-col { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: var(--sp-6); padding: var(--sp-5) 0; border-top: 1px solid var(--line); }
+.js-col h2 { font-size: var(--fs-md); font-weight: 650; margin: 9px 0 0; }
+.js-row { display: flex; align-items: center; gap: var(--sp-4); margin-bottom: var(--sp-4); } .js-row .input { flex: 1; min-width: 0; }
+.js-color { position: relative; flex: none; display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--panel); }
+.js-color select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; font-size: 16px; } .js-color:focus-within { box-shadow: var(--ring); }
+.js-n { font-size: var(--fs-xs); white-space: nowrap; } .js-add { margin: 0; }
+.js-save { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-6); padding: var(--sp-6) 0; background: var(--bg); border-top: 1px solid var(--line); font-size: var(--fs-sm); } .js-save a { color: var(--accent-text); text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 900px) { .js-save { position: static; } }
+@media (max-width: 640px) { .js-col { grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); } .js-col h2 { margin: 0; } .js-row { flex-wrap: wrap; } .js-n { order: 9; width: 100%; } }

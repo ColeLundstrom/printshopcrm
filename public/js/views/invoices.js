@@ -1,4 +1,5 @@
 import { api, $, $$, esc, money, money0, fmtDate, pill, setPage, empty, toast, go, on, onOnce, modal, closeModal, confirmModal, formData, daysOut, copyText, onceClick, moreMenu, shopSymbol, routeToken, routeIsCurrent } from '../core.js'
+import { plainPrintSpec } from '../shared/plain-words.js'
 import { lineQty, lineAmount, lineUpcharge, sizeTotal, sizeSummary } from '../shared/pricing.js'
 import { recipientsPanel, bindRecipientEditor } from '../shared/billing-recipients.js'
 import { mountCollections } from '../shared/payment-collections.js'
@@ -27,13 +28,13 @@ export async function invoicesView() {
     $('#list').innerHTML = !rows.length
       ? empty('invoices', 'No invoices', 'Approve an estimate and convert it to create one.', '<a class="btn" href="#/estimates">Go to estimates</a>')
       : !r.matched ? empty('invoices', 'Nothing matches', `No invoice matches “${esc(ls.q)}”. Try a customer name or an invoice number.`)
-      : `<table class="tbl stack">
+      : `<table class="tbl stack doc-list">
       <thead><tr>${sortTh('Invoice', 'number', ls)}${sortTh('Customer', 'customer', ls)}${sortTh('Status', 'status', ls)}${sortTh('Total', 'total', ls, 'num')}${sortTh('Paid', 'paid', ls, 'num')}${sortTh('Balance', 'balance', ls, 'num')}${sortTh('Due', 'due', ls, 'num')}</tr></thead>
       <tbody>${r.rows.map((i) => {
         // Same rule per row: a cancelled invoice is not owing and cannot be late.
         const bal = balOf(i)
         const late = owes(i) && daysOut(i.due_date) < 0
-        return `<tr class="click" data-id="${i.id}">
+        return `<tr class="click" data-id="${i.id}" data-owes="${bal > 0 ? 1 : 0}">
           <td class="mono" data-label="Invoice" style="color:var(--txt)">${esc(i.invoice_number)}</td>
           <td data-label="Customer"><div style="font-weight:600">${esc(i.contact_name || '—')}</div><div class="dim" style="font-size:12px">${esc(i.company || '')}</div></td>
           <td data-label="Status">${i.payment_review ? '<span class="pill amber">Review payment</span>' : pill(late ? 'overdue' : i.status)}</td>
@@ -110,7 +111,7 @@ export async function invoiceDetailView(id) {
         <tbody>${i.items.map((it) => {
           const extra = lineUpcharge(it, up)
           return `<tr>
-          <td><div style="font-weight:600">${esc(it.description)}</div><div class="dim" style="font-size:12px">${esc(it.detail || '')}</div>
+          <td><div style="font-weight:600">${esc(plainPrintSpec(it.description))}</div><div class="dim" style="font-size:12px">${esc(it.detail || '')}</div>
             ${it.sizes && sizeTotal(it.sizes) > 0 ? `<div class="dim" style="font-size:12px">${esc(sizeSummary(it.sizes))}</div>` : ''}</td>
           <td class="num" data-label="Qty">${lineQty(it) || ''}</td><td class="num" data-label="Rate">${money(it.unit_price)}${extra ? `<div class="dim" style="font-size:10.5px">+${money(extra)} sizes</div>` : ''}</td>
           <td class="num" data-label="Amount"><strong>${money(lineAmount(it, up))}</strong></td></tr>`
@@ -284,14 +285,24 @@ export async function invoiceDetailView(id) {
       invoiceDetailView(id)
     })
   // onceClick: a double-click on slow wifi sent the customer the payment email twice.
-  onceClick($('#reqpay'), 'Sending…', async () => {
+  const requestPayment = async () => {
     try {
       const r = await api.post(`/api/invoices/${id}/request-payment`,{recipient_revision:i.recipient_revision})
+      const what = r.stripe_ready ? 'Payment link' : 'Invoice link'
       toast(!r.delivered ? 'Payment email drafted to Outbox (Manual mode)'
-        : r.email_live ? `Payment link emailed to ${r.emailed_to || 'the customer'}`
+        : r.email_live ? `${what} emailed to ${r.emailed_to || 'the customer'}`
         : 'Marked sent. No email connected yet, copy the pay link to send it')
-      if (!r.stripe_ready) toast('Connect a provider in Setup & connections to accept online card payments', true)
     } catch (e) { toast(e.message, true) }
+  }
+  // With no way to take a card, this button used to email the customer "pay online here", hand them
+  // a page with no way to pay, and only then tell the shop. Ask first, with the ways forward.
+  if (i.stripe_ready) onceClick($('#reqpay'), 'Sending…', requestPayment)
+  else if ($('#reqpay')) $('#reqpay').onclick = () => modal({
+    title: 'Card payments are not set up yet',
+    body: `<p style="margin-top:0">Connect Stripe or Authorize.net and customers can pay a deposit or the balance from their link. The money goes to your own account.</p>
+      <p class="dim">You can still send the invoice link now. They see what they owe and how to reach you, and you record the payment when it comes in.</p>`,
+    footer: `<button class="btn ghost" id="rp-send">Send the invoice link</button>${manager ? '<a class="btn" href="#/payments">Set up card payments</a>' : ''}`,
+    onMount: (bg) => onceClick($('#rp-send', bg), 'Sending…', async () => { await requestPayment(); closeModal() }),
   })
   $('#copylink')?.addEventListener('click', async () => {
     const url = location.origin + i.pay_link

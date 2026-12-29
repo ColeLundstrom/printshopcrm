@@ -13,6 +13,7 @@ import { createPlatformSubscriptionEventProcessor } from './lib/platform-subscri
 import { retrievePlatformSubscription } from './lib/billing.mjs'
 import { readRasterHeader, MOCKUP_LIMITS } from './public/js/shared/raster-header.js'
 import { createCatalogMedia } from './lib/catalog-media.mjs'
+import { createCatalog, catalogLogins } from './lib/catalog.mjs'
 import { open as openFile } from 'node:fs/promises'
 import { createWithRetry, createResult } from './lib/api-retries.mjs'
 import { AGENT_SCOPES, requiredAgentScope } from './lib/agent-access.mjs'
@@ -71,11 +72,16 @@ import {
 import { initAutomations, seedAutomations, listAutomations, needsSetup, fire, tick, TRIGGERS, ACTIONS, CONDITIONS, STARTER_AUTOMATIONS } from './lib/automations.mjs'
 import { parseIntake, aiStatus, draftReply, testAi, AI_PROVIDERS, DEFAULT_MODELS, parseSizeRun } from './lib/ai.mjs'
 import * as pipeline from './lib/pipeline.mjs'
-import { capacityReport, promise as capacityPromise, colorsFromItems } from './lib/capacity.mjs'
+import { capacityReport, promise as capacityPromise, colorsFromItems, jobMinutes, jobPieces } from './lib/capacity.mjs'
+import { runNext, nextStep } from './lib/run-next.mjs'
+import { listStatuses, statusMarks, statusesWithCounts, saveStatuses, findStatus, markJob, SUGGESTED_STATUSES, STATUS_COLORS } from './lib/job-statuses.mjs'
+import { blanksToOrder, recordOrderForJobs } from './lib/blanks-to-order.mjs'
+import { plainPrintSpec } from './public/js/shared/plain-words.js'
+import { isScreenPrintMethod } from './public/js/shared/capacity-scope.js'
 import { reorderRadar, snoozeReorder, unsnoozeReorder } from './lib/reorder.mjs'
 import { estimateTermsIn, commercialEstimateChanged, invalidateEstimateApproval, recordEstimateApproval, estimateApprovalHistory, latestAcceptedEstimate, assertEstimateRevision } from './lib/estimate-approvals.mjs'
 import { qrSvg } from './lib/qr.mjs'
-import { parseCsv, mapContactRow, detectColumns, mapOrderRows, summarizeImport, interruptedImportReport, strictImportStatus, importOrderStatus, importPaymentState, importMapping, applyImportMapping } from './lib/csv.mjs'
+import { parseCsv, mapContactRow, detectColumns, mapOrderRows, summarizeImport, interruptedImportReport, strictImportStatus, importOrderStatus, importPaymentState, importMapping, isLateNumberHeader, applyImportMapping } from './lib/csv.mjs'
 import { writeContactImport } from './lib/contact-import.mjs'
 import { quoteScreenPrint, pricingMatrix, embroideryMatrix, dtfMatrix } from './public/js/shared/pricing.js'
 import { isCurrencyCode, isLocale } from './public/js/shared/format.js'
@@ -150,6 +156,7 @@ const PORT = process.env.PORT || 3333
 const HOST = String(process.env.PSC_HOST || '').trim()
 const SECRET = process.env.PSC_SECRET || 'preview-secret-change-in-prod'
 const catalogMedia = createCatalogMedia({ secret: crypto.createHmac('sha256',SECRET).update('catalog-media-v1').digest('hex') })
+const catalog = createCatalog({ secret: crypto.createHmac('sha256',SECRET).update('catalog-v1').digest('hex') })
 // In production (multi-tenant), the share-link HMAC secret MUST be set. Booting with the in-repo
 // default would make every estimate/pay/proof/ticket token forgeable — refuse to start.
 if (process.env.PSC_AUTH === '1' && SECRET === 'preview-secret-change-in-prod') {
@@ -1152,6 +1159,7 @@ onOpportunityStage(({ opportunity, stage }) => {
 onJobStage(({ job_id, from, to, source, actor }) => {
   const job = get('SELECT * FROM jobs WHERE id = ?', job_id)
   if (!job || job.stage !== to) return
+  orderFollowsJob(job)
   run('INSERT INTO job_scans (job_id, from_stage, to_stage, actor, source, created_at) VALUES (?,?,?,?,?,?)', job_id, from, to, actor || source, source, now())
   fireAuto('job.stage', { job, contact: get('SELECT * FROM contacts WHERE id = ?', job.contact_id) })
   rtBroadcast('board', { job_id, stage: to, from, actor: source })
@@ -1953,7 +1961,7 @@ app.post('/api/auth/logout', wrap((req, res) => {
 }))
 
 app.get('/api/auth/me', wrap((req, res) => {
-  if (!AUTH_ENABLED) return res.json({ authed: true, single_tenant: true, shop_name: getSettings().shop_name, role: 'owner', can_manage: true, is_owner: true })
+  if (!AUTH_ENABLED) return res.json({ authed: true, single_tenant: true, demo: process.env.PSC_DEMO === '1', shop_name: getSettings().shop_name, role: 'owner', can_manage: true, is_owner: true })
   if (!req.tenant) return res.json({ authed: false })
   const onboarding = parse(req.tenant.onboarding, {})
   res.json({
@@ -2474,6 +2482,35 @@ const activeJobsForCapacity = () => {
     }))
 }
 
+/** Run Next: what is ready to print, in what order, and what each blocked job waits for. Read-only. */
+const runNextRows = (jobId = null) => {
+  const rows = all(`SELECT j.*, c.name AS contact_name, c.company, e.items AS est_items,
+      (SELECT COUNT(*) FROM art_versions a WHERE a.job_id = j.id) AS art_count,
+      (SELECT status FROM art_versions a WHERE a.job_id = j.id ORDER BY version DESC, id DESC LIMIT 1) AS art_status,
+      i.status AS invoice_status, i.amount_paid, i.payment_review,
+      COALESCE(p.ordered,0) AS po_ordered, COALESCE(p.received,0) AS po_received, COALESCE(p.short,0) AS po_short,
+      COALESCE((SELECT customer_supplied FROM costing_jobs k WHERE k.job_id = j.id),0) AS customer_supplied
+    FROM jobs j LEFT JOIN contacts c ON c.id = j.contact_id LEFT JOIN invoices i ON i.id = j.invoice_id
+    LEFT JOIN estimates e ON e.id = j.estimate_id
+    LEFT JOIN (SELECT o.job_id, SUM(l.qty_ordered) AS ordered, SUM(l.qty_received) AS received,
+        SUM(CASE WHEN o.status = 'closed' THEN 0 ELSE MAX(0, COALESCE(l.qty_ordered,0) - COALESCE(l.qty_received,0)) END) AS short
+      FROM purchase_orders o JOIN po_lines l ON l.po_id = o.id WHERE COALESCE(o.status,'') NOT IN ('cancelled') GROUP BY o.job_id) p ON p.job_id = j.id
+    WHERE ${jobId == null ? "j.status = 'active'" : 'j.id = ?'}`, ...(jobId == null ? [] : [jobId])).map((j) => {
+    const items = parse(j.est_items, [])
+    const line = Array.isArray(items) ? items.find((it) => it && sizeTotal(it.sizes || {}) > 0) || {} : {}
+    return { ...j, pieces: jobPieces(j), colors: colorsFromItems(items), garment: j.garment || line.garment || line.style || '' }
+  })
+  // Same rule the work ticket uses: a job that needs a staff release is not ready without one.
+  const art = artProduction.readinessForJobs(rows.map((j) => j.id))
+  for (const j of rows) { const r = art.get(j.id); j.release_needed = !!r?.required && !r.technical_ready }
+  return rows
+}
+app.get('/api/run-next', wrap((_req, res) => {
+  const settings = getSettings()
+  const rows = runNextRows()
+  res.json(runNext(rows, { today: todayIso(), minutesOf: (j) => (isScreenPrintMethod(j.decoration || '') ? jobMinutes(j, settings) : 0) }))
+}))
+
 app.get('/api/capacity', wrap((req, res) => {
   res.json({...capacityReport(activeJobsForCapacity(), getSettings(), { days: 14 }),can_manage:hasRole(req,'manager')})
 }))
@@ -2546,36 +2583,55 @@ app.get('/api/today', wrap((req, res) => {
       href: `#/invoices/${i.id}`, amount: bal })
   }
   // Proofs waiting on the customer — these block production and silently eat the schedule.
+  // A job that is also going to miss its date is said once, as the late one, with the reason.
+  const waitingOn = new Map()
   for (const j of all(`SELECT j.*, c.name AS cn,
+        (SELECT a.status FROM art_versions a WHERE a.job_id=j.id ORDER BY version DESC,id DESC LIMIT 1) AS proof_status,
         (SELECT CASE WHEN a.status='sent' THEN a.sent_at END FROM art_versions a WHERE a.job_id=j.id ORDER BY version DESC,id DESC LIMIT 1) AS proof_sent
       FROM jobs j LEFT JOIN contacts c ON c.id=j.contact_id
       WHERE j.status='active' AND j.stage='art_approval' ORDER BY j.due_date LIMIT 6`)) {
     const waited = ageInDays(j.proof_sent)
-    add({ kind: 'approval', icon: '🎨', priority: 78 + Math.min(15, (waited || 0) * 2),
-      title: `Chase proof approval — ${j.cn || j.title}`, sub: `${j.job_number}${waited != null ? ` · waiting ${waited}d` : ''}`, href: `#/jobs/${j.id}` })
+    // There is nobody to nudge until a proof has gone out. "Chase the customer" on a job with no
+    // art on it sent people to ring a customer who had never been shown anything.
+    const [title, fix, why] = j.proof_status === 'sent' ? [`Chase proof approval — ${j.cn || j.title}`, 'Nudge', 'the proof is not approved']
+      : j.proof_status === 'rejected' ? [`${j.cn || j.title} asked for art changes`, 'Fix the art', 'the customer asked for art changes']
+      : j.proof_status === 'draft' ? [`Send the proof to ${j.cn || 'the customer'}`, 'Send it', 'the proof has not been sent']
+      : j.proof_status === 'approved' ? [`${j.title} is approved — move it on`, 'Open job', 'it has not moved past art approval']
+      : [`${j.title} needs a proof`, 'Add the art', 'there is no proof yet']
+    waitingOn.set(j.id, { why, fix })
+    add({ kind: 'approval', job: j.id, icon: '🎨', do: fix, priority: 78 + Math.min(15, (waited || 0) * 2),
+      title, sub: `${j.job_number}${waited != null ? ` · waiting ${waited < 1 ? 'since today' : `${waited} day${waited === 1 ? '' : 's'}`}` : ''}`, href: `#/jobs/${j.id}` })
   }
   // Deadlines that already slipped (proof-gated projection past the promised date).
   for (const j of all(`SELECT j.* FROM jobs j WHERE j.status='active' AND j.approval_gated=1 AND j.art_approved_at IS NULL
       AND j.due_date IS NOT NULL AND j.stage IN ('new','art_approval')`)) {
     const s = scheduleFor(j)
-    if (s.slip > 0) add({ kind: 'risk', icon: '⚠️', priority: 82 + Math.min(12, s.slip),
-      title: `${j.title} will miss its date`, sub: `${j.job_number} · lands ${sayDate(s.due)} (+${s.slip}d late)`, href: `#/jobs/${j.id}` })
+    if (s.slip > 0) {
+      const same = actions.findIndex((a) => a.kind === 'approval' && a.job === j.id)
+      if (same >= 0) actions.splice(same, 1)
+      add({ kind: 'risk', job: j.id, icon: '⚠️', priority: 82 + Math.min(12, s.slip),
+        title: `${j.title} will miss its date`, sub: `${j.job_number} · ready ${sayDate(s.due)} at best, ${s.slip} working day${s.slip === 1 ? '' : 's'} late${waitingOn.has(j.id) ? `, because ${waitingOn.get(j.id).why}` : ''}`, do: waitingOn.get(j.id)?.fix, href: `#/jobs/${j.id}` })
+    }
   }
   // Due today / tomorrow on the floor — production's top concern.
   for (const j of all(`SELECT j.*, c.name AS cn FROM jobs j LEFT JOIN contacts c ON c.id=j.contact_id
       WHERE j.status='active' AND j.due_date <= date(?, '+1 day') AND j.stage NOT IN ('complete','shipping') ORDER BY j.due_date LIMIT 8`, today)) {
     add({ kind: 'floor', icon: '🖨️', priority: (production ? 92 : 70) + (j.rush ? 8 : 0),
-      title: `${j.title} — ${j.due_date < today ? 'overdue since ' + sayDate(j.due_date) : j.due_date === today ? 'due today' : 'due tomorrow'}`, sub: `${j.job_number} · ${j.stage.replace('_', ' ')}${j.rush ? ' · RUSH' : ''}`, href: `#/jobs/${j.id}` })
+      title: `${j.title} — ${j.due_date < today ? 'overdue since ' + sayDate(j.due_date) : j.due_date === today ? 'due today' : 'due tomorrow'}`, job: j.id, sub: `${j.job_number} · ${j.stage.replace('_', ' ')}${j.rush ? ' · RUSH' : ''}`, href: `#/jobs/${j.id}` })
   }
   // The customer said yes and nothing has happened since. This is money the shop has already won:
   // an approved quote with no invoice was invisible here, and Home read "You're all caught up".
+  let newest = true
   for (const e of all(`SELECT e.*, c.name AS cn FROM estimates e LEFT JOIN contacts c ON c.id=e.contact_id
       WHERE e.status='approved' AND e.total > 0 AND e.imported_at IS NULL
         AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.estimate_id = e.id AND i.status != 'void')
       ORDER BY e.approved_at DESC LIMIT 3`)) {
-    add({ kind: 'bill', icon: '🧾', priority: (production ? 28 : 66) + Math.min(3, e.total / 1000),
+    add({ kind: 'bill', icon: '🧾', // The newest one goes near the top: a customer waiting to hear back is the easiest money here.
+      // The others stay below work that is due, so three old quotes cannot push a late job off.
+      priority: (production ? 28 : newest ? 86 : 66) + Math.min(3, e.total / 1000),
       title: `${e.cn || 'A customer'} approved ${money(e.total)} — bill it and start the job`, sub: `${e.estimate_number}${e.approved_at ? ` · approved ${sayDate(localDateOf(e.approved_at))}` : ''}`,
       href: `#/estimates/${e.id}`, amount: e.total })
+    newest = false
   }
   // Finished work that has not been paid for and is not overdue yet — the cheapest time to ask.
   for (const j of all(`SELECT j.id, j.job_number, j.title, c.name AS cn, i.id AS iid, i.invoice_number, i.amount_due, i.amount_paid
@@ -2620,7 +2676,7 @@ app.get('/api/today', wrap((req, res) => {
       due_week: get(`SELECT COUNT(*) AS n FROM jobs WHERE status='active' AND due_date >= ? AND due_date <= date(?, '+7 day') AND stage NOT IN ('complete','shipping')`, today, today).n,
       overdue_jobs: get("SELECT COUNT(*) AS n FROM jobs WHERE status='active' AND due_date < ? AND stage NOT IN ('complete','shipping')", today).n,
     },
-    actions: actions.slice(0, 12),
+    actions: actions.slice(0, 12), total: actions.length,
     clear: actions.length === 0,
   })
 }))
@@ -2938,7 +2994,7 @@ app.post('/api/import/contacts', uploadMem.single('file'), reTenant, requireRole
 
   const preview = req.body?.preview === 'true' || req.body?.preview === true
   if (preview) {
-    return res.json({ preview: true, columns, total_rows: rows.length, to_import: toAdd.length, duplicates: dupes, skipped: skippedNoName + invalid.length, rejected: invalid.slice(0, 50), sample: toAdd.slice(0, 8) })
+    return res.json({ preview: true, columns, total_rows: rows.length, to_import: toAdd.length, duplicates: dupes, skipped: skippedNoName + invalid.length, skipped_no_name: skippedNoName, rejected: invalid.slice(0, 50), sample: toAdd.slice(0, 8) })
   }
 
   // Only committed batches count. Storage failures stop the import; constraint failures may
@@ -2956,7 +3012,7 @@ app.post('/api/import/contacts', uploadMem.single('file'), reTenant, requireRole
       resume: 'Fix that, then upload the SAME file again — anyone whose email address is already in your customer list is skipped. Rows with no email address cannot be matched, so check those for duplicates afterwards.',
     }))
   }
-  res.json({ preview: false, created, duplicates: dupes + newDupes, skipped: skippedNoName + rejected + invalid.length, rejected: invalid.slice(0, 50), total_rows: rows.length })
+  res.json({ preview: false, created, duplicates: dupes + newDupes, skipped: skippedNoName + rejected + invalid.length, skipped_no_name: skippedNoName, rejected: invalid.slice(0, 50), total_rows: rows.length })
 }))
 
 app.post('/api/contacts/:id/note', wrap((req, res) => {
@@ -3502,6 +3558,23 @@ function advanceOrder(estimateId, toStage) {
   run('UPDATE estimates SET board_stage = ?, stage_moved_at = ? WHERE id = ?', toStage, now(), estimateId)
 }
 
+/**
+ * Where an order nobody has touched on this board really is.
+ *
+ * Every card used to sit under Estimate until somebody dragged it here or a payment nudged it, so
+ * a shop that runs its day on the Jobs board opened Orders to find finished, paid, shipped work
+ * still marked "waiting on the customer". Until a person moves the card, read it from the job and
+ * the invoice. Once they have, it stays where they put it.
+ */
+const JOB_TO_ORDER = { production: 'printing', qc: 'printing', shipping: 'shipped', complete: 'shipped' }
+function orderStage(r) {
+  const stored = ORDER_STAGE_KEYS.includes(r.board_stage) ? r.board_stage : 'quote'
+  if (r.stage_moved_at) return stored
+  if (JOB_TO_ORDER[r.job_stage]) return JOB_TO_ORDER[r.job_stage]
+  if (r.job_stage === 'prepress' || r.mockup_status === 'approved') return 'mockup'
+  return r.invoice_id && r.invoice_status !== 'void' && Number(r.amount_paid) > 0 ? 'paid' : stored
+}
+
 /** The board: five columns of order cards. */
 app.get('/api/orders', wrap((_req, res) => {
   const rows = all(`
@@ -3510,6 +3583,7 @@ app.get('/api/orders', wrap((_req, res) => {
            e.status AS estimate_status, c.name AS contact_name, c.company,
            i.id AS invoice_id, i.invoice_number, i.status AS invoice_status, i.due_date,
            i.amount_due, i.amount_paid,
+           (SELECT j.stage FROM jobs j WHERE j.estimate_id = e.id ORDER BY j.id DESC LIMIT 1) AS job_stage,
            (SELECT status FROM art_versions a WHERE a.estimate_id = e.id ORDER BY version DESC LIMIT 1) AS mockup_status
     FROM estimates e
     LEFT JOIN contacts c ON c.id = e.contact_id
@@ -3532,7 +3606,7 @@ app.get('/api/orders', wrap((_req, res) => {
     ORDER BY COALESCE(e.stage_moved_at, e.created_at) DESC`)
   const cards = rows.map((r) => ({
     ...r,
-    stage: ORDER_STAGE_KEYS.includes(r.board_stage) ? r.board_stage : 'quote',
+    stage: orderStage(r),
     balance: r.invoice_id && r.invoice_status !== 'void' ? round2(r.amount_due - r.amount_paid) : null,
   }))
   res.json({
@@ -4083,12 +4157,13 @@ app.post('/api/invoices/:id/request-payment', outboundLimit, wrap((req, res) => 
   const balance = round2(inv.amount_due - inv.amount_paid)
   const origin = publicOrigin(req)
   const link = origin + shareUrl('pay', id)
-  const deliver = s.mode_followups !== 'manual'
-  queueEmail({ contact: c, invoice_id:id,recipient_revision:inv.recipient_revision,kind: 'payment', subject: `Payment link for invoice ${inv.invoice_number}`,
-    template: `Hi {{first_name}},\n\nYou can pay invoice ${inv.invoice_number} (balance ${money(balance)}) securely online here:\n\n${link}\n\nThank you,\n{{shop_name}}`,
+  const deliver = s.mode_followups !== 'manual', cards = paymentsReady(s)
+  // Only promise online payment when the page behind the link can take one.
+  queueEmail({ contact: c, invoice_id:id,recipient_revision:inv.recipient_revision,kind: 'payment', subject: cards ? `Payment link for invoice ${inv.invoice_number}` : `Balance due on invoice ${inv.invoice_number}`,
+    template: `Hi {{first_name}},\n\n${cards ? `You can pay invoice ${inv.invoice_number} (balance ${money(balance)}) securely online here:` : `Invoice ${inv.invoice_number} has a balance of ${money(balance)}. You can see it here:`}\n\n${link}\n\n${cards ? '' : 'Reply to this email to arrange payment.\n\n'}Thank you,\n{{shop_name}}`,
     vars: { shop_name: s.shop_name }, deliver })
   logActivity('note', `Payment link ${deliver ? 'sent' : 'drafted'} for ${inv.invoice_number}`, { contact_id: inv.contact_id })
-  res.json({ ok: true, delivered: deliver, link, emailed_to:documentRecipient(inv).email,email_live: notifyStatus(s).shop_email,stripe_ready: paymentsReady(s) })
+  res.json({ ok: true, delivered: deliver, link, emailed_to:documentRecipient(inv).email,email_live: notifyStatus(s).shop_email,stripe_ready: cards })
 }))
 
 app.post('/api/invoices/:id/payments', wrap((req, res) => {
@@ -4287,19 +4362,22 @@ app.get('/api/tv', wrap((req, res) => {
 }))
 
 app.get('/api/board', wrap((req, res) => {
+  const statuses = listStatuses(), marks = statusMarks()
   const jobs = all(`SELECT j.*, c.name AS contact_name, c.company,
       (SELECT COUNT(*) FROM art_versions a WHERE a.job_id = j.id) AS art_count,
       (SELECT status FROM art_versions a WHERE a.job_id = j.id ORDER BY version DESC LIMIT 1) AS art_status,
       i.status AS invoice_status
     FROM jobs j LEFT JOIN contacts c ON c.id = j.contact_id LEFT JOIN invoices i ON i.id = j.invoice_id
     WHERE j.status = 'active' ORDER BY j.rush DESC, j.due_date IS NULL, j.due_date, j.sort_order, j.id`)
-    .map((j) => ({ ...j, pieces: sizeTotal(parse(j.sizes, {})) }))
+    .map((j) => ({ ...j, pieces: sizeTotal(parse(j.sizes, {})), shop_status: marks.get(j.id) || null }))
 
   // Filters are applied server-side so the counts in the column headers stay honest.
   const { assignee, filter } = req.query
+  const statusId = Number(req.query.status) || 0
   const today = todayIso()
   let shown = jobs
   if (assignee && assignee !== 'all') shown = shown.filter((j) => (j.assigned_to || '') === assignee)
+  if (statusId) shown = shown.filter((j) => j.shop_status?.id === statusId)
   if (filter === 'rush') shown = shown.filter((j) => j.rush)
   if (filter === 'late') shown = shown.filter((j) => j.due_date && j.due_date < today)
   if (filter === 'week') { const weekOut = isoDaysFrom(7); shown = shown.filter((j) => j.due_date && j.due_date <= weekOut) }
@@ -4310,7 +4388,7 @@ app.get('/api/board', wrap((req, res) => {
     return { ...s, jobs: list, pieces: list.reduce((t, j) => t + j.pieces, 0) }
   })
   res.json({
-    stages: STAGES, columns,
+    stages: STAGES, columns, statuses,
     assignees: [...new Set(jobs.map((j) => j.assigned_to).filter(Boolean))].sort(),
     counts: { all: jobs.length, rush: jobs.filter((j) => j.rush).length,
       late: jobs.filter((j) => j.due_date && j.due_date < today).length,
@@ -4328,6 +4406,9 @@ app.get('/api/jobs/:id', wrap((req, res) => {
   if(j.art_approved_at && currentProof && currentProof.status!=='approved')j.art_approved_at=null
   res.json({
     ...j,
+    shop_status: statusMarks(j.id).get(j.id) || null,
+    statuses: listStatuses(),
+    next_step: nextStep(runNextRows(j.id)[0]),
     schedule: scheduleFor(j),
     ticket_url: shareUrl('ticket', j.id), // tokenized internal work-ticket link for staff printing
     art: all('SELECT * FROM art_versions WHERE job_id = ? ORDER BY version DESC', j.id).map((a) => ({ ...a, url: artUrl(a), drive: !!a.drive_file_id }))
@@ -4575,19 +4656,66 @@ app.patch('/api/jobs/:id/stage', wrap((req, res) => {
     if (!Number.isFinite(order)) return res.status(400).json({ error: 'sort_order must be a number', code: 'invalid_sort_order' })
   }
   try { guardWorkflowStage(id,stage) } catch(e) { return res.status(e.status||409).json({error:e.message}) }
-  const status = stage === 'complete' ? 'complete' : 'active'
-  run('UPDATE jobs SET stage=?, sort_order=?, status=?, updated_at=? WHERE id=?', stage, order, status, now(), id)
+  moveJobStage(j, stage, req.member?.name, order)
+  res.json(get('SELECT * FROM jobs WHERE id = ?', id))
+}))
+
+/** The board's own move, shared by the column drag and by choosing one of the shop's statuses. */
+function moveJobStage(j, stage, actor, order = j.sort_order) {
+  const id = j.id
+  run('UPDATE jobs SET stage=?, sort_order=?, status=?, updated_at=? WHERE id=?', stage, order, stage === 'complete' ? 'complete' : 'active', now(), id)
   stampShipDate(j, stage)
   if (stage !== j.stage) {
     const label = STAGES.find((s) => s.key === stage).label
     // Every transition is recorded so the job's timeline is complete. Tagged `board`, not `scan`:
     // a kanban drag is not evidence a press ran, and only scans feed the ROI labor measurement.
-    run("INSERT INTO job_scans (job_id, from_stage, to_stage, actor, source, created_at) VALUES (?,?,?,?,'board',?)", id, j.stage, stage, req.member?.name || 'board', now())
+    run("INSERT INTO job_scans (job_id, from_stage, to_stage, actor, source, created_at) VALUES (?,?,?,?,'board',?)", id, j.stage, stage, actor || 'board', now())
     logActivity('stage', `${j.job_number} moved to ${label}`, { contact_id: j.contact_id, job_id: id })
     fireAuto('job.stage', { job: get('SELECT * FROM jobs WHERE id = ?', id), contact: get('SELECT * FROM contacts WHERE id = ?', j.contact_id) })
   }
+  orderFollowsJob({ estimate_id: j.estimate_id, stage })
   rtBroadcast('board', { job_id: id, stage, from: j.stage, actor: 'you' })
-  res.json(get('SELECT * FROM jobs WHERE id = ?', id))
+}
+/** Real progress on the floor walks an order card that is already in play forward, never back. */
+function orderFollowsJob(job) {
+  const to = JOB_TO_ORDER[job.stage]
+  if (to && job.estimate_id && get('SELECT stage_moved_at FROM estimates WHERE id = ?', job.estimate_id)?.stage_moved_at) advanceOrder(job.estimate_id, to)
+}
+
+/* The shop's own statuses: names and colors inside the seven columns. See lib/job-statuses.mjs. */
+app.get('/api/job-statuses', wrap((req, res) => res.json({
+  statuses: statusesWithCounts(), stages: STAGES, colors: STATUS_COLORS, suggestions: SUGGESTED_STATUSES, can_manage: hasRole(req, 'manager'),
+})))
+app.put('/api/job-statuses', requireRole('manager'), wrap((req, res) => {
+  try {
+    const statuses = saveStatuses(req.body?.statuses)
+    rtBroadcast('board', { actor: 'you' })
+    res.json({ statuses })
+  } catch (e) { if (e.expose) return res.status(e.status).json({ error: e.message, code: e.code }); throw e }
+}))
+app.put('/api/jobs/:id/status', wrap((req, res) => {
+  const j = get('SELECT * FROM jobs WHERE id = ?', +req.params.id)
+  if (!j) return res.status(404).json({ error: 'Job not found' })
+  const wanted = req.body?.status_id ?? null
+  let status = null
+  try { if (wanted !== null) status = findStatus(wanted) }
+  catch (e) { return res.status(e.status || 400).json({ error: e.message, code: e.code }) }
+  if (status && status.stage !== j.stage) {
+    try { guardWorkflowStage(j.id, status.stage) } catch (e) { return res.status(e.status || 409).json({ error: e.message }) }
+    moveJobStage(j, status.stage, req.member?.name)
+  }
+  // An automation on the stage move may have carried the job somewhere else already. Marking it
+  // now would show a status from a column it has left, so read the job again.
+  const fresh = get('SELECT * FROM jobs WHERE id = ?', j.id)
+  if (!status || fresh.stage === status.stage) {
+    if (markJob(j.id, status?.id ?? null, req.member?.name)) {
+      logActivity('stage', status ? `${j.job_number} is now “${status.name}”` : `${j.job_number} status cleared`, { contact_id: j.contact_id, job_id: j.id })
+      if (status) fireAuto('job.status', { job: fresh, shop_status: status, contact: get('SELECT * FROM contacts WHERE id = ?', j.contact_id) })
+      rtBroadcast('board', { job_id: j.id, stage: fresh.stage, from: j.stage, actor: 'you' })
+    }
+  }
+  const after = get('SELECT * FROM jobs WHERE id = ?', j.id)
+  res.json({ ...after, shop_status: statusMarks(j.id).get(j.id) || null })
 }))
 
 
@@ -4653,6 +4781,7 @@ app.post('/api/scan', wrap((req, res) => {
   if (stage !== j.stage) {
     run('UPDATE jobs SET stage=?, status=?, updated_at=? WHERE id=?', stage, stage === 'complete' ? 'complete' : 'active', now(), j.id)
     stampShipDate(j, stage)
+    orderFollowsJob({ estimate_id: j.estimate_id, stage })
     run("INSERT INTO job_scans (job_id, from_stage, to_stage, actor, note, source, created_at) VALUES (?,?,?,?,?,'scan',?)",
       j.id, j.stage, stage, req.member?.name || 'floor', String(b.note || '').slice(0, 300), now())
     const label = STAGES.find((s) => s.key === stage).label
@@ -4774,6 +4903,38 @@ const catalogResponseLimit = (req,res,next) => {
   const timer = setTimeout(() => { res.destroy(); release() },30000)
   timer.unref?.(); res.once('finish',release); res.once('close',release)
   next()
+}
+/**
+ * Real garments for mockups, from the shop's S&S and SanMar logins. Names, colors, size charts and
+ * photos only: no price ever leaves these routes.
+ */
+const catalogRun = (scopeOf, loginsOf, what) => wrap(async (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store')
+  try {
+    const scope = scopeOf(req), creds = loginsOf(req)
+    if (what === 'photo') {
+      const { bytes, mime } = await catalog.photo({ scope, token: req.query.t })
+      if (req.aborted || res.destroyed) return
+      res.setHeader('Cache-Control', 'private, max-age=3600')
+      res.setHeader('Content-Type', mime); res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'")
+      return res.send(bytes)
+    }
+    if (what === 'status') return res.json({ ss: !!creds.ss, sanmar: !!creds.sanmar })
+    if (!creds.ss && !creds.sanmar) return res.status(422).json({ error: 'Connect S&S Activewear or SanMar to see their garments.', code: 'catalog_not_connected' })
+    if (what === 'search') return res.json(await catalog.search({ scope, creds, q: String(req.query.q || '') }))
+    res.json(await catalog.style({ scope, creds, supplier: req.params.supplier, id: req.params.id }))
+  } catch (error) {
+    if (req.aborted || res.destroyed) return
+    if (error.catalogSafe) return res.status(error.status).json({ error: error.message, code: error.code })
+    throw error
+  }
+})
+const shopLogins = (req) => catalogLogins(getSettings(), process.env, { sharedServer: !!req.tenant })
+for (const [path, what] of [['status', 'status'], ['search', 'search'], ['style/:supplier/:id', 'style'], ['photo', 'photo']]) {
+  app.get(`/api/garments/${path}`, catalogRun(catalogTenant, shopLogins, what))
+  // The free mockup maker on the website. Off unless the server's owner turns it on, and it only ever
+  // uses the login set aside for looking at garments, never a shop's.
+  app.get(`/api/embed/garments/${path}`, rateLimit({ max: what === 'photo' ? 400 : 60, keyFn: clientIp, message: 'That is a lot of lookups. Try again in a few minutes.' }), catalogRun(() => 'website', () => process.env.CATALOG_PUBLIC === '1' ? catalogLogins({}, process.env, { sharedServer: true }) : { ss: null, sanmar: null }, what))
 }
 app.get('/api/catalog/ss/products/:sku/media', wrap(async (req,res) => {
   res.setHeader('Cache-Control','private, no-store')
@@ -5262,12 +5423,19 @@ app.post('/api/invoices/:id/nudge', outboundLimit, wrap((req, res) => {
 /* ================= AUTOMATIONS ================= */
 
 app.get('/api/automations', wrap((_req, res) => {
+  const statuses = listStatuses()
   res.json({
     // params comes back parsed, and a rule that names no stage is flagged rather than left to
     // look identical to a working one on the list. It cannot fire (see needsSetup) — but a rule
     // that quietly does nothing is only better than one that mails everybody if you can SEE it.
-    automations: listAutomations().map((a) => ({ ...a, params: parse(a.params, {}), needs_setup: needsSetup(a) })),
-    triggers: TRIGGERS, actions: ACTIONS, conditions: CONDITIONS,
+    automations: listAutomations().map((a) => {
+      const params = parse(a.params, {})
+      // A rule waiting for a status the shop has since deleted can never fire. Say so.
+      return { ...a, params, needs_setup: needsSetup(a) || (a.trigger === 'job.status' && !statuses.some((s) => s.id === Number(params.status_id))) }
+    }),
+    // A shop with no statuses of its own has nothing to choose, so the trigger is not offered.
+    triggers: TRIGGERS.filter((t) => t.key !== 'job.status' || statuses.length)
+      .map((t) => (t.key !== 'job.status' ? t : { ...t, param: { ...t.param, default: String(statuses[0].id), options: statuses.map((s) => String(s.id)), labels: Object.fromEntries(statuses.map((s) => [s.id, s.name])) } })), actions: ACTIONS, conditions: CONDITIONS,
     // The shipped rule set, so the plain-English Automatic follow-ups screen can switch one back on
     // (re-created from its template) after a shop deleted it, without a builder in sight.
     starters: STARTER_AUTOMATIONS,
@@ -6654,6 +6822,24 @@ app.post('/api/jobs/:id/po/manual', requireRole('manager'), wrap((req,res)=>{
   }
 }))
 
+/** Blanks still to buy, across every job that has not reached the press. */
+app.get('/api/purchasing/to-order', wrap((req, res) => res.json({
+  ...blanksToOrder({ jobLines, settings: getSettings() }), can_manage: hasRole(req, 'manager'),
+})))
+/** One supplier order covering several jobs. Records it; nothing is ever ordered from here. */
+app.post('/api/purchasing/to-order', requireRole('manager'), wrap((req, res) => {
+  let done
+  try {
+    done = recordOrderForJobs({ body: req.body, jobLines, settings: getSettings(), actor: req.member?.name || 'Manager',
+      findJob: (id) => get('SELECT * FROM jobs WHERE id = ?', id) })
+  } catch (e) { if (e.expose && e.status < 500) return res.status(e.status).json({ error: e.message, code: e.code }); throw e }
+  for (const { job, already, purchase_order: po } of done) if (!already) {
+    logActivity('note', `Blanks ordered: ${po.po_number} confirmed with ${po.manual_confirmation.supplier} — reference ${po.manual_confirmation.reference}`, { job_id: job.id, contact_id: job.contact_id })
+  }
+  rtBroadcast('production', {})
+  res.json({ ok: true, jobs: done.length, recorded: done.filter((d) => !d.already).length })
+}))
+
 /** All purchase orders recorded for a job, each with per-cell receiving state. */
 app.get('/api/jobs/:id/purchase-orders', wrap((req, res) => {
   const j = get('SELECT * FROM jobs WHERE id = ?', +req.params.id)
@@ -7031,8 +7217,10 @@ app.post('/api/import/orders', uploadMem.single('file'), reTenant, requireRole('
   if (!text.trim()) return res.status(400).json({ error: 'Upload a CSV file or paste the rows.' })
   let rows = parseCsv(text)
   if (!rows.length) return res.status(400).json({ error: 'No rows found — is the first line the column headers?' })
+  let numberHeader = null
   try {
     const info = importMapping(rows, 'orders', req.body?.mapping)
+    numberHeader = info.mapping.order_number
     if (req.body?.mapping_only === true || req.body?.mapping_only === 'true') return res.json(info)
     rows = applyImportMapping(rows, 'orders', req.body?.mapping)
   } catch (e) { return res.status(400).json({ error: e.message }) }
@@ -7045,6 +7233,12 @@ app.post('/api/import/orders', uploadMem.single('file'), reTenant, requireRole('
   // order previewed as "3 orders — $1,900 of history" and then wrote one $1,000 invoice.
   // Fold ONCE. The commit path used to group the file a second time further down and throw this
   // copy away, which on a 60,000-row export is a second full pass for nothing.
+  // A file first imported before 2.0 whose number column was not recognised then was recorded one
+  // row at a time under the file's own identity. Read it exactly that way again: whatever already
+  // arrived is skipped, whatever an interruption left behind is added, and nothing is owed twice.
+  const fileTag = crypto.createHash('sha1').update(text).digest('hex').slice(0, 12)
+  if (numberHeader && isLateNumberHeader(numberHeader) && get("SELECT id FROM estimates WHERE source_ref LIKE ? LIMIT 1", `csv:${fileTag}:%`))
+    for (const o of mapped.orders) o.order_number = null
   const grouped = groupImportedOrders(mapped.orders)
   const strict = req.body?.status_policy === 'strict'
   // The export's own status decides how much of the graph gets written (importOrderStatus).
@@ -7090,7 +7284,6 @@ app.post('/api/import/orders', uploadMem.single('file'), reTenant, requireRole('
   // A content hash of the file plus the row's position gives those rows an identity. It is
   // deliberately per-FILE: two different exports that happen to contain the same order both
   // import, exactly as today, because refusing data the shop meant to add is the worse error.
-  const fileTag = crypto.createHash('sha1').update(text).digest('hex').slice(0, 12)
   /**
    * Write the import in batches, handing the event loop back between them.
    *
@@ -7581,6 +7774,7 @@ app.post('/api/v1/jobs/:id/stage', wrap((req, res) => {
   try { guardWorkflowStage(j.id,stage) } catch(e) { return res.status(e.status||409).json({error:e.message}) }
   run("UPDATE jobs SET stage = ?, status = ?, updated_at = ? WHERE id = ?", stage, stage === 'complete' ? 'complete' : 'active', now(), j.id)
   stampShipDate(j, stage)
+  orderFollowsJob({ estimate_id: j.estimate_id, stage })
   const fresh = get('SELECT * FROM jobs WHERE id = ?', j.id)
   if (from !== stage) {
     logActivity('stage', `${j.job_number} moved to ${STAGES.find((s) => s.key === stage)?.label || stage} via API`, { contact_id: j.contact_id, job_id: j.id })
@@ -9634,14 +9828,6 @@ const shopFoot = () => {
 /** Deposit as a fraction of the invoice: the shop's own setting, 1–100%, 50% when unset or unusable. */
 const depositRate = (s) => { const n = Number(s?.deposit_percent); return Number.isFinite(n) && n >= 1 && n <= 100 ? n / 100 : 0.5 }
 const depositLabel = (s) => `${Math.round(depositRate(s) * 100)}%`
-/**
- * Print-shop shorthand, said the way a customer reads it. "2/0 Front + 1/0 Back" is how a shop
- * writes ink colours per side; to a buyer it is noise on the one page they must understand before
- * approving. Display only — the stored line, the PDF and the work ticket keep the shop's wording.
- */
-const plainPrintSpec = (text) => String(text ?? '')
-  .replace(/\b(\d{1,2})\/0\s+(?=[A-Za-z])/g, (_m, n) => `${n}-color `)
-  .replace(/\bunderbase incl\./gi, 'white underbase included')
 /** The amount owed, first, with when it is due — what a customer opens a pay link to find out. */
 const dueHero = (inv, balance) => {
   const today = todayIso(), due = inv.due_date
@@ -10685,8 +10871,8 @@ const faviconFor = (accent, letter) => `data:image/svg+xml,${encodeURIComponent(
 const editionCss = () => {
   if (EDITION !== 'lite') return ''
   const a = BRAND_ACCENT, a2 = '#3b82f6'
-  return `:root[data-theme="light"]{--accent:${a};--accent-2:${a2};--accent-dim:${a};--accent-glow:rgba(37,99,235,.12);--accent-ink:#ffffff}`
-    + `:root[data-theme="dark"]{--accent:${a2};--accent-2:#60a5fa;--accent-glow:rgba(59,130,246,.16)}`
+  return `:root[data-theme="light"]{--accent:${a};--accent-2:${a2};--accent-dim:${a};--accent-text:${a};--accent-glow:rgba(37,99,235,.12);--accent-ink:#ffffff}`
+    + `:root[data-theme="dark"]{--accent:${a2};--accent-2:#60a5fa;--accent-text:#93c5fd;--accent-glow:rgba(59,130,246,.16)}`
 }
 /**
  * Optional "hosted by" credit in the sidebar, for operators who run this for other people.
@@ -10793,11 +10979,15 @@ const startCheckout = async (s, args) => {
   const client=collectionClient(s),currency=currencyCode(s.currency)
   const invoiceId=Number(args.metadata?.invoice)||null
   const estimateId=invoiceId?null:get('SELECT id FROM estimates WHERE estimate_number=?',args.metadata?.estimate||'')?.id
+  // The random checkout reference remains the reconciliation identity. A separate, bounded
+  // label gives the shop its invoice number in Stripe and Authorize.net payment records.
+  const invoiceNumber=invoiceId?String(get('SELECT invoice_number FROM invoices WHERE id=?',invoiceId)?.invoice_number||'').replace(/[\x00-\x1f\x7f]/g,' ').trim().slice(0,200):''
+  const description=invoiceNumber?`Invoice ${invoiceNumber}`:undefined
   // A team-store order is paid before any invoice or estimate exists for it.
   const storeOrderId=!invoiceId && !estimateId ? Number(args.metadata?.store_order)||null : null
   const amountCents=args.lineItems.reduce((n,l)=>n+Math.round(l.amountCents)*(l.qty||1),0)
   const attempt=reserveCollection({client,invoiceId,estimateId,storeOrderId,amountCents,currency,kind:args.metadata?.kind||'balance',returnUrl:args.cancelUrl,
-    buildRequest:a=>client.buildRequest({...args,amountCents,currency,reference:a.reference,
+    buildRequest:a=>client.buildRequest({...args,amountCents,currency,reference:a.reference,description,
       successUrl:new URL(`/p/checkout/${a.reference}/return?s=${encodeURIComponent(curSlug())}`,args.successUrl).href+(client.provider==='authorize_net'?'':'&session_id={CHECKOUT_SESSION_ID}'),
       metadata:{...args.metadata,...(curSlug()?{slug:curSlug()}:{}),checkout_ref:a.reference,collection_version:'1',currency}})})
   const result=await resumeCollection({reference:attempt.reference,client})
@@ -10893,8 +11083,24 @@ app.use('/api', (req, res) => res.status(404).json({
   docs: '/docs-api.html',
 }))
 
+/**
+ * robots.txt is a real file, not the app shell.
+ *
+ * It fell through to the catch-all below, so a crawler asking for /robots.txt got 21 kB of HTML
+ * with a 200, which every parser treats as "no rules". Pro is an app behind a login with nothing
+ * to index; lite has a landing page at "/" that wants to be found, and nothing else.
+ */
+app.get('/robots.txt', (_req, res) => res.set('Cache-Control', 'public, max-age=3600').type('text/plain')
+  .send(hasLanding() ? 'User-agent: *\nAllow: /$\nDisallow: /\n' : 'User-agent: *\nDisallow: /\n'))
+
 app.get('/{*any}', (req, res) => {
   if (req.path.startsWith('/api/')) return res.status(404).json({ error: 'Unknown endpoint', code: 'unknown_endpoint' })
+  // A path that names a file (/.env, /backup.sql, /package.json) or a dot-directory (/.git/HEAD)
+  // is not a screen. express.static has already declined it, so it does not exist: say 404
+  // rather than the shell with a 200, which reads to a scanner as "found" and to a monitor as "up".
+  if (/(^|\/)\.[^/]/.test(req.path) || /\.[a-z0-9]{1,8}$/i.test(req.path)) {
+    return res.status(404).type('text/plain').send('Not found')
+  }
   // Anonymous visitor to the lite root → the sales page. req.tenant is set by the auth gate above.
   if (req.path === '/' && !req.tenant && hasLanding()) {
     return res.set('Cache-Control', 'no-cache').type('html').send(landingHtml())

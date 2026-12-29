@@ -1,5 +1,6 @@
 import { api, $, esc, setPage, toast, copyText } from '../core.js'
 import { importContacts, importOrders } from './contacts.js'
+import { mountConnections } from './connections.js'
 
 // A map of the existing working setup paths, not another copy of their forms.
 export async function setupView() {
@@ -17,7 +18,8 @@ export async function setupView() {
   }
   const row = (n, title, text, href, action, state='') => `<div class="setup-row"><span class="setup-number" aria-hidden="true">${n}</span><div><h3>${title}</h3><p>${text}</p>${state ? `<span class="setup-status">${esc(state)}</span>` : ''}</div><a class="btn ghost" href="${href}">${action}</a></div>`
   const aiOn = !!s.ai_provider
-  $('#view').innerHTML = `<div class="setup-workspace">
+  $('#view').innerHTML = `<div class="cx" id="cx"></div>
+  <details class="setup-all"><summary class="fold-sum">Every setup option, step by step</summary><div class="setup-workspace">
     <header class="setup-intro"><h1>Your shop. Your way of working.</h1><a class="btn ghost" href="#/branding">Make it yours · logo & colors</a><p>Start with the essentials and connect services as you need them. Quotes, invoices, pricing, production, and customer records work without AI.</p></header>
     <section class="setup-section"><h2>1. Make it yours</h2>
       ${row('01','Shop details & pricing','Put your name on documents. Review your currency, tax rate and costing before your first quote.','#/welcome?step=basics','Review basics',s.shop_name || '')}
@@ -55,7 +57,8 @@ Writes: POST /customers, /estimates, /jobs/:id/stage</pre>
       <p class="setup-status">Read-and-write keys can create customers and draft estimates and move jobs. Your external agent must implement its own Slack permissions and approval policy. This does not install an agent or connect it automatically.</p></details>
     </section>
     <section class="setup-section"><h2>Ready for your first job</h2><p>Add a customer, make an estimate, review the price, and move the approved work into production.</p><div class="setup-actions"><a class="btn" href="#/do/estimate">Make an estimate</a><a class="btn ghost" href="#/settings">All settings</a><a class="btn ghost" href="#/board">Job board</a></div></section>
-  </div>`
+  </div></details>`
+  mountConnections($('#cx')).catch((e) => { const m = $('#cx'); if (m) m.innerHTML = `<p class="dim">${esc(e.message)}</p>` })
   $('#setup-customers').onclick = () => importContacts()
   $('#setup-orders').onclick = () => importOrders()
   if ($('#copy-sms-url')) $('#copy-sms-url').onclick = () => copyText(sms.url, 'Incoming SMS URL copied')

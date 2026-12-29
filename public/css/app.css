@@ -10,12 +10,12 @@
   --txt: #eef1f6;
   --txt-2: #9aa5b6;
   --txt-3: #8792a6;
-  --accent: #10d39a;
-  --accent-2: #16e6aa;
-  --accent-dim: #0a7d5d;   /* 4.91:1 with the #eafff8 on .bubble.out; #0b8f6a was 3.91 */
-  --accent-glow: rgba(16, 211, 154, .14);
-  --accent-ink: #04120d;
-  --accent-text: #10d39a;  /* the accent when it is TEXT (links, active nav); fills keep --accent */
+  --accent: #93a4ff;
+  --accent-2: #aebaff;
+  --accent-dim: #3444c4;   /* carries #eafff8 text on .bubble.out */
+  --accent-glow: rgba(147, 164, 255, .14);
+  --accent-ink: #0a0d22;
+  --accent-text: #a9b6ff;  /* the accent when it is TEXT (links, active nav); fills keep --accent */
   --field: #0a0c0f;        /* form-field surface */
   --field-disabled: #151920;
   --violet: #8b7cff;
@@ -26,8 +26,9 @@
   --r: var(--r-md);            /* legacy alias — kept so nothing outside this file breaks */
   --shadow: 0 10px 34px rgba(0, 0, 0, .5);
   --shadow-sm: 0 2px 8px rgba(0, 0, 0, .35);
-  --grad: linear-gradient(135deg, #10d39a, #7c6cff);
-  --grad-soft: linear-gradient(135deg, rgba(16,211,154,.16), rgba(124,108,255,.16));
+  --grad: linear-gradient(135deg, #93a4ff, #7c6cff);
+  --ok: #2fd39a;           /* done, paid, approved: never the brand colour */
+  --grad-soft: linear-gradient(135deg, rgba(147,164,255,.16), rgba(124,108,255,.16));
   --glass: rgba(12, 15, 20, .72);
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
   color-scheme: dark;
@@ -43,12 +44,12 @@
   --txt: #141922;
   --txt-2: #566072;
   --txt-3: #5c677a;
-  --accent: #047857;
-  --accent-2: #036049;
-  --accent-dim: #06795a;
-  --accent-glow: rgba(7, 177, 131, .12);
+  --accent: #2a3bd6;
+  --accent-2: #1f2db0;
+  --accent-dim: #2a3bd6;
+  --accent-glow: rgba(42, 59, 214, .09);
   --accent-ink: #ffffff;
-  --accent-text: #036049;  /* 6.5:1 on the tinted nav row; --accent there was 4.27 */
+  --accent-text: #1f2db0;
   --field: #ffffff;        /* white fields on white cards; the grey --bg fill read as disabled */
   --field-disabled: #eceff4;
   --violet: #6f5cf0;
@@ -58,8 +59,9 @@
   --blue: #1b62c0;
   --shadow: 0 12px 34px rgba(28, 40, 66, .12);
   --shadow-sm: 0 2px 8px rgba(28, 40, 66, .08);
-  --grad: linear-gradient(135deg, #07b183, #6f5cf0);
-  --grad-soft: linear-gradient(135deg, rgba(7,177,131,.1), rgba(111,92,240,.1));
+  --grad: linear-gradient(135deg, #2a3bd6, #6f5cf0);
+  --ok: #047857;
+  --grad-soft: linear-gradient(135deg, rgba(42,59,214,.1), rgba(111,92,240,.1));
   --glass: rgba(255, 255, 255, .78);
   color-scheme: light;
 }
@@ -316,7 +318,7 @@ select.input { appearance: none; background-image: url("data:image/svg+xml,%3Csv
 .pill.gray { background: var(--panel-2); color: var(--txt-2); border-color: var(--line-2); }
 /* Tints are mixed from the theme token, not copied from the dark palette as rgba(): the light
    theme redefines --accent/--amber/--red/--blue, and the old literals stayed dark-neon there. */
-.pill.green { background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 30%, transparent); }
+.pill.green { background: color-mix(in srgb, var(--ok) 13%, transparent); color: var(--ok); border-color: color-mix(in srgb, var(--ok) 30%, transparent); }
 .pill.amber { background: color-mix(in srgb, var(--amber) 13%, transparent); color: var(--amber); border-color: color-mix(in srgb, var(--amber) 30%, transparent); }
 .pill.red { background: color-mix(in srgb, var(--red) 13%, transparent); color: var(--red); border-color: color-mix(in srgb, var(--red) 30%, transparent); }
 .pill.blue { background: color-mix(in srgb, var(--blue) 13%, transparent); color: var(--blue); border-color: color-mix(in srgb, var(--blue) 30%, transparent); }
@@ -331,7 +333,7 @@ select.input { appearance: none; background-image: url("data:image/svg+xml,%3Csv
    Same for "paid", "art out" and "art changes". Colour alone is never the only cue: the overdue
    tag also says the word. --amber and --red are defined for both themes, so this follows the
    light-theme contrast with them. */
-.tag.green { background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 30%, transparent); }
+.tag.green { background: color-mix(in srgb, var(--ok) 13%, transparent); color: var(--ok); border-color: color-mix(in srgb, var(--ok) 30%, transparent); }
 .tag.amber { background: color-mix(in srgb, var(--amber) 13%, transparent); color: var(--amber); border-color: color-mix(in srgb, var(--amber) 30%, transparent); }
 .tag.red { background: color-mix(in srgb, var(--red) 13%, transparent); color: var(--red); border-color: color-mix(in srgb, var(--red) 30%, transparent); }
 
@@ -686,7 +688,16 @@ body.dragging { cursor: grabbing; user-select: none; }
 .bubble.out .bub-meta, .logmsg.agent .who { opacity: 1; }
 .ct-compose { border-top: 1px solid var(--line); padding: var(--sp-5) var(--sp-6); flex: none; background: var(--bg-2); }
 
-@media (max-width: 800px) { .convo { grid-template-columns: 1fr; height: auto; } .convo-thread { min-height: 60vh; } }
+.ct-back { display: none; }
+@media (max-width: 800px) {
+  .convo { grid-template-columns: 1fr; height: auto; }
+  .convo:not(.reading) .convo-thread, .convo.reading .convo-list { display: none; }
+  .convo-thread { height: calc(100dvh - 172px); min-height: 420px; }
+  .ct-back { display: grid; place-items: center; width: 40px; height: 44px; margin-left: calc(-1 * var(--sp-4)); font-size: 28px; line-height: 1; color: var(--accent-text); }
+  .convo-item { min-height: 64px; }
+}
+/* A heading sits over its numbers, not at the far side of the column from them. */
+table.tbl th.num, table.tbl th.r { text-align: right; }
 
 /* ---------- autopilot ---------- */
 
@@ -1298,6 +1309,22 @@ select:focus-visible, textarea:focus-visible, .chip:focus-visible, [tabindex]:fo
   /* Numeric fields read as a compact two-up grid so the card stays short. */
   table.tbl.stack td.num { display: inline-block; width: 48%; vertical-align: top; }
   table.tbl.stack td:empty { display: none; }
+  /* Estimates and invoices: who and how much, then number, state and date. Each one used to be a
+     270px card of labelled fields, so finding a quote on a phone was a 15,000px scroll. */
+  table.tbl.stack.doc-list, table.tbl.stack.doc-list tbody { display: block; }
+  table.tbl.stack.doc-list tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px var(--sp-5); margin: 0; padding: var(--sp-5) var(--sp-6); border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; }
+  table.tbl.stack.doc-list td, table.tbl.stack.doc-list td:first-child { display: block; width: auto; margin: 0; padding: 0; border: 0; font-size: var(--fs-sm); font-weight: 400; }
+  table.tbl.stack.doc-list td::before { display: none; }
+  table.tbl.stack.doc-list td.num { text-align: right; width: auto; }
+  .doc-list td[data-label="Customer"] { grid-area: 1 / 1; } .doc-list td[data-label="Customer"] > div:first-child { font-size: var(--fs-md); }
+  .doc-list td[data-label="Total"] { grid-area: 1 / 2; font-size: var(--fs-md) !important; font-weight: 650 !important; }
+  .doc-list td[data-label="Estimate"], .doc-list td[data-label="Invoice"] { grid-area: 2 / 1; color: var(--txt-2) !important; }
+  .doc-list td[data-label="Status"] { grid-area: 2 / 2; justify-self: end; }
+  .doc-list td[data-label="Items"] { grid-area: 3 / 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .doc-list td[data-label="Created"], .doc-list td[data-label="Due"] { grid-area: 3 / 2; }
+  .doc-list td[data-label="Balance"] { grid-area: 3 / 1; text-align: left !important; } .doc-list td[data-label="Balance"] strong::before { content: 'Owes '; }
+  .doc-list tr[data-owes="0"] td[data-label="Balance"], .doc-list td[data-label="Paid"] { display: none !important; }
+  .doc-list td[data-label="Due"] span::before { content: 'Due '; }
 }
 
 /* Pricing matrix: horizontal-scroll the grid rather than crushing it on small screens. */
@@ -1730,7 +1757,7 @@ html, body { overflow-x: clip; }
 .setup-workspace label { display: block; margin-block: var(--sp-5) var(--sp-3); }
 .settings-workspace { max-width: 880px; }
 .settings-jumps { display: flex; flex-wrap: wrap; gap: var(--sp-4); padding-bottom: var(--sp-5); border-bottom: 1px solid var(--line); }
-.settings-jumps :is(a, button) { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-sm); padding: var(--sp-4) var(--sp-5); cursor: pointer; min-height: var(--tap); font-size: var(--fs-sm); }
+.settings-jumps :is(a, button) { display: inline-flex; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-sm); padding: var(--sp-4) var(--sp-5); cursor: pointer; min-height: var(--tap); font-size: var(--fs-sm); }
 .settings-jumps :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tdy-ic svg { width: 18px; height: 18px; }
 @media (max-width: 600px) {

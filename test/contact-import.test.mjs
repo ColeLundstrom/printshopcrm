@@ -119,3 +119,14 @@ test('the explicit database handle keeps overlapping shop imports isolated', asy
     assert.equal(b.prepare('SELECT name FROM contacts WHERE id=1').get().name, 'Shop B')
   } finally { a.close(); b.close() }
 })
+
+test('a spreadsheet text-prefix apostrophe on a phone number does not cost the customer (issue #35)', async () => {
+  const { parseCsv, mapContactRow } = await import('../lib/csv.mjs')
+  const [row] = parseCsv("First Name,Last Name,Email Address,Phone Number\nJamie,Rivera,jamie@example.test,'+15025550102\n")
+  const contact = mapContactRow(row)
+  assert.equal(contact.name, 'Jamie Rivera')
+  assert.equal(contact.phone, '+15025550102')
+  // Only a leading text marker goes; an apostrophe anywhere else is the shop's data.
+  assert.equal(mapContactRow({ name: 'A', phone: "'(502) 555-0102" }).phone, '(502) 555-0102')
+  assert.equal(mapContactRow({ name: 'A', phone: "'call after 5" }).phone, "'call after 5")
+})

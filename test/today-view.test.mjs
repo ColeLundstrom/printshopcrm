@@ -13,9 +13,9 @@ test('Today uses one summary request and never masks existing jobs with onboardi
   // The work queue is one request. The Shop pulse trends load after it, off the critical path, and
   // are the only other read Today may make.
   const ins={weeks:Array.from({length:12},(_,i)=>({start:'2026-07-'+String(1+i).padStart(2,'0'),collected:100*i,won:50*i})),collected_4w:4200,collected_change_pct:12,win_rate_90d:40,open_quotes_90d:3,margin_completed:47.5,margin_target:45,jobs_measured:9}
-  api.get=async path=>{calls.push(path);assert.ok(['/api/today','/api/insights'].includes(path),path);return path==='/api/today'?d:ins}
+  api.get=async path=>{calls.push(path);assert.ok(['/api/today','/api/run-next','/api/insights'].includes(path),path);return path==='/api/today'?d:path==='/api/run-next'?{ready:[],waiting_on:{}}:ins}
   await todayView(); await new Promise(r=>setTimeout(r,0))
-  assert.equal(calls[0],'/api/today'); assert.deepEqual([...new Set(calls)],['/api/today','/api/insights'])
+  assert.equal(calls[0],'/api/today'); assert.deepEqual([...new Set(calls)].sort(),['/api/insights','/api/run-next','/api/today'])
   assert.match(node('#tdy-insights').innerHTML,/Shop pulse/); assert.match(node('#tdy-insights').innerHTML,/47\.5%/)
   assert.match(node('#view').innerHTML,/Existing job/)
   assert.doesNotMatch(node('#view').innerHTML,/Let's get your first job in/)

@@ -142,7 +142,7 @@ function render(aging, qbo, qs) {
     <div id="books-page">
     <div class="kpis">
       ${kpi('Current', t.current)} ${kpi('1–30 days', t.d30)} ${kpi('31–60', t.d60, true)} ${kpi('61–90', t.d90, true)} ${kpi('90+', t.d90p, true)}
-      <div class="kpi"><div class="kpi-n">${money(t.due)}</div><div class="kpi-l">Total receivable</div></div>
+      ${kpi('Total receivable', t.due)}
     </div>
 
     ${review ? `<section class="card card-b" aria-labelledby="collection-review-title">
@@ -155,7 +155,7 @@ function render(aging, qbo, qs) {
     </section>` : ''}
 
     <div class="card">
-      <h2>A/R aging by customer <span class="dim" style="font-weight:400;font-size:12px">as of ${esc(aging.as_of)}</span></h2>
+      <div class="card-h"><h3>Who owes you, and how late <span class="dim" style="font-weight:400;font-size:12px">as of ${esc(fmtDate(aging.as_of))}</span></h3></div>
       ${aging.customers.length ? `<div style="overflow-x:auto" role="region" aria-label="Receivables aging by customer" tabindex="0"><table class="tbl">
         <tr><th>Customer</th><th class="r">Current</th><th class="r">1–30</th><th class="r">31–60</th><th class="r">61+</th><th class="r">Total</th><th></th></tr>
         ${aging.customers.map(custRow).join('')}

@@ -185,7 +185,8 @@ export function importContacts(after) {
             const cols = Object.entries(r.columns).filter(([, v]) => v).map(([k]) => k)
             out.innerHTML = `<div class="card-b" style="border:1px solid var(--line);border-radius:8px">
               <div style="font-size:13px"><strong style="color:var(--accent)">${r.to_import}</strong> new customer${r.to_import === 1 ? '' : 's'} ready to import
-                ${r.duplicates ? ` · <span class="dim">${r.duplicates} already on file</span>` : ''}${r.skipped ? ` · <span class="dim">${r.skipped} without a name skipped</span>` : ''}</div>
+                ${r.duplicates ? ` · <span class="dim">${r.duplicates} already on file</span>` : ''}${r.skipped_no_name ? ` · <span class="dim">${r.skipped_no_name} without a name skipped</span>` : ''}${r.rejected?.length ? ` · <span class="dim">${r.skipped - (r.skipped_no_name || 0)} rejected</span>` : ''}</div>
+              ${r.rejected?.length ? `<div class="dim" style="font-size:11.5px;margin-top:5px">${r.rejected.slice(0, 5).map((x) => `Row ${x.row}${x.name ? ' (' + esc(x.name) + ')' : ''}: ${esc(x.reason)}`).join('<br>')}</div>` : ''}
               <div class="dim" style="font-size:11.5px;margin-top:5px">Detected columns: ${cols.join(', ') || 'none'}</div>
               ${r.sample.length ? `<table class="tbl" style="margin-top:8px"><tbody>${r.sample.map((c) => `<tr><td style="font-weight:600">${esc(c.name)}</td><td class="dim" style="font-size:12px">${esc(c.email || '—')}</td><td class="dim" style="font-size:12px">${esc(c.company || '')}</td></tr>`).join('')}</tbody></table>` : ''}</div>`
             $('#csv-go', bg).disabled = r.to_import === 0

@@ -18,7 +18,7 @@ globalThis.window ??= { addEventListener() {} }
 test('the task list says what a shop can do, and only what this edition and role can finish', async () => {
   const { tasksFor, taskTiles } = await import('../public/js/shared/tasks.js')
   const keys = (list) => list.map((t) => t.key)
-  assert.deepEqual(keys(tasksFor({}, 'pro')).slice(0, 3), ['estimate', 'mockup', 'followups'], 'the three named jobs lead')
+  assert.deepEqual(keys(tasksFor({}, 'pro')).slice(0, 3), ['estimate', 'studio', 'followups'], 'the three named jobs lead')
   assert.ok(keys(tasksFor({}, 'lite')).includes('invoice') && !keys(tasksFor({}, 'lite')).includes('newjob'), 'lite can bill, and has no board to start a job on')
   assert.ok(!keys(tasksFor({}, 'lite')).includes('mockup'), 'lite has no jobs to put a mockup on')
   assert.doesNotMatch(taskTiles({}, 'lite'), /href="#\/board"/, 'lite never links to the job board')
@@ -41,7 +41,8 @@ test('the sidebar leads with the everyday screens and folds the rest under All t
   const app = read('public/js/app.js')
   const everyday = app.slice(app.indexOf('const NAV = ['), app.indexOf('const TOOLS = ['))
   const names = [...everyday.matchAll(/name: '([^']+)'/g)].map((m) => m[1]).filter((n) => n !== 'Control Room')
-  assert.ok(names.length <= 8, `the always-visible list stays short (${names.join(', ')})`)
+  assert.ok(names.length <= 9, `the always-visible list stays short (${names.join(', ')})`)
+  assert.ok(names.includes('Calendar'), 'the first screen a shop coming from Printavo looks for')
   assert.ok(names.includes('Estimates'), 'Estimates keeps its exact name for the workflow tests')
   assert.match(app, /'All tools'/)
 })
