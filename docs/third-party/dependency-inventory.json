@@ -1,5 +1,5 @@
 {
-  "reviewed_at": "2026-12-26",
+  "reviewed_at": "2026-12-29",
   "source_commit": "7b3d654ada5f94e224269c11701424612425ba62",
   "scope": "Locked npm dependency metadata and full license-notice packaging; not legal clearance, ownership verification, non-npm asset provenance, or a security audit.",
   "entries": [
@@ -1261,6 +1261,6 @@
       "integrity": "sha512-o50j0JeToy/4K6OZcaQmW6lyXXKhq7csREXcDwk2omFPJEwUNOVtJKvmDr9EI1fAJZUyZcRF7kxGBWmRXudrCQ=="
     }
   ],
-  "packaging_verified_commit": "424c99e05fd2684ee203f9c39d1099950bb03a59",
-  "lockfile_sha256": "6f5e4b1ee6d0226156e1e03692b833fa8412e1ae78122cb1d692aee67c064b7b"
+  "packaging_verified_commit": "b68c96cfe906022f007108aa7457d1d8a9c40ece",
+  "lockfile_sha256": "9544103b9725bed7182f0b8bce0d320877f1c9efefe70f5eade800b3f1fb6bc4"
 }
