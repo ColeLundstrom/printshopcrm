@@ -15,7 +15,7 @@ let visit = 0
 export async function purchasingView() {
   const request = ++visit, route = location.hash, identity = window.__me
   const query = route.split('?')[1] || ''
-  setPage('Purchasing', '<a class="btn ghost" href="#/production">Department queue</a><button class="btn ghost" id="purchasing-refresh">Refresh</button>')
+  setPage('Purchase orders', '<a class="btn" href="#/to-order">Blanks to order</a><a class="btn ghost" href="#/production">Department queue</a><button class="btn ghost" id="purchasing-refresh">Refresh</button>')
   $('#view').innerHTML = '<div id="purchasing-loading" role="status">Reading recorded purchase orders…</div>'
   const loading = $('#purchasing-loading')
   // Another asynchronous route can leave this loader connected while its own request runs.
@@ -34,7 +34,7 @@ export async function purchasingView() {
 
 function render(d) {
   $('#view').innerHTML = `<div id="purchasing-page" class="stack production-page">
-    <p class="dim">Every purchase order recorded in the shop, including ones for finished jobs. Jobs with no PO are not listed here. Counts are what you have recorded as ordered and received; check with your supplier for live delivery status.</p>
+    <p class="dim">Every purchase order recorded in the shop, including ones for finished jobs. Jobs with no order yet are under <a href="#/to-order">Blanks to order</a>. Counts are what you have recorded as ordered and received; check with your supplier for live delivery status.</p>
     <form id="purchasing-filter" class="prod-toolbar">
       <div class="field"><label for="purchasing-state">View</label><select class="input" id="purchasing-state" name="state">${views.map(([value, label]) => `<option value="${value}" ${d.state === value ? 'selected' : ''}>${label}</option>`).join('')}</select></div>
       <div class="field"><label for="purchasing-supplier">Supplier</label><select class="input" id="purchasing-supplier" name="supplier"><option value="">All suppliers</option>${[...new Set([...d.suppliers, ...(d.supplier ? [d.supplier] : [])])].map(value => `<option value="${esc(value)}" ${d.supplier === value ? 'selected' : ''}>${esc(value)}</option>`).join('')}</select></div>

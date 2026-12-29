@@ -104,7 +104,7 @@ export async function productionJobView(id) {
             )
             .join('')}</div><button class="btn">Save received totals</button></form>`
     }</details>
-    <details class="card card-b" ${next?.stage === 'shipping' ? 'open' : ''}><summary>Outgoing shipments / collection</summary>
+    <details class="card card-b" ${next?.stage === 'shipping' || /[?&]shipping=1(?:&|$)/.test(location.hash) ? 'open' : ''}><summary>Outgoing shipments / collection</summary>
       <p><strong>Ship to</strong></p><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(j.shipping_address || 'No shipping address saved. Check with the job owner before dispatch.')}</p>
       <a class="btn ghost" href="/api/jobs/${j.id}/packing-slip.pdf" target="_blank" rel="noopener">Open packing slip</a>
       <div id="prod-labels"></div>

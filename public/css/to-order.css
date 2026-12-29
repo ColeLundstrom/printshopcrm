@@ -1,0 +1,16 @@
+/* Blanks to order: jobs on the left, one buying list on the right. */
+.to-top h1 { font-size: 30px; letter-spacing: -.03em; margin: 0 0 var(--sp-3); } .to-top p { margin: 0 0 var(--sp-8); color: var(--txt-2); }
+.to-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-9); align-items: start; }
+.to-h { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-5); flex-wrap: wrap; padding-bottom: var(--sp-4); border-bottom: 2px solid var(--txt); font-size: var(--fs-sm); }
+.to-h h2 { font-size: var(--fs-xl); letter-spacing: -.02em; margin: 0; } .to-h > span { font-weight: 650; font-variant-numeric: tabular-nums; }
+.to-only { display: inline-flex; gap: 7px; align-items: center; } .to input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); flex: none; }
+.to-list, .to-buy { list-style: none; margin: 0; padding: 0; }
+.to-list li { display: flex; align-items: center; gap: var(--sp-5); border-bottom: 1px solid var(--line); }
+.to-list label { flex: 1; min-width: 0; display: flex; gap: var(--sp-5); padding: var(--sp-5) 0; cursor: pointer; align-items: flex-start; } .to-list label input { margin-top: 2px; }
+.to-m { display: block; color: var(--txt-2); font-size: var(--fs-sm); margin-top: 2px; } .to-warn { color: var(--amber); font-size: var(--fs-sm); font-weight: 600; }
+.to-list li > a { color: var(--accent-text); font-family: var(--mono); font-size: var(--fs-xs); white-space: nowrap; min-height: 44px; display: inline-flex; align-items: center; }
+.to-buy li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-3) var(--sp-5); padding: var(--sp-5) 0; border-bottom: 1px solid var(--line); }
+.to-buy b { font-size: var(--fs-xl); font-variant-numeric: tabular-nums; line-height: 1.1; } .to-buy li > div > span { color: var(--txt-2); margin-left: 4px; }
+.to-sizes { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--sp-3); } .to-sizes span { min-width: 46px; text-align: center; border: 1px solid var(--line); border-radius: 7px; padding: 3px 8px; background: var(--panel); font-weight: 650; font-variant-numeric: tabular-nums; margin: 0; color: var(--txt); } .to-sizes i { display: block; font-style: normal; font-weight: 500; font-size: var(--fs-3xs); color: var(--txt-2); }
+.to-act { display: flex; flex-wrap: wrap; gap: var(--sp-4); margin-top: var(--sp-6); } .to-note { color: var(--txt-2); font-size: var(--fs-sm); line-height: 1.55; margin: var(--sp-5) 0 0; } .to-note a { color: var(--accent-text); text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 900px) { .to-cols { grid-template-columns: minmax(0, 1fr); } .to-top h1 { font-size: 26px; } .to-only { min-height: 44px; } }

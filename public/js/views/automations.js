@@ -22,7 +22,7 @@ export async function automationsView() {
     <div id="au-body">
     <div class="kpis">
       <div class="kpi"><div class="lbl">Active rules</div><div class="val">${d.stats.enabled}</div>
-        <div class="sub">Unlimited on every plan</div></div>
+        <div class="sub">Switched on now</div></div>
       <div class="kpi info"><div class="lbl">Ran this week</div><div class="val">${d.stats.runs_7d}</div>
         <div class="sub">Work you didn't do by hand</div></div>
       <div class="kpi"><div class="lbl">Total fires</div><div class="val">${d.stats.total_runs}</div>
@@ -66,7 +66,7 @@ export async function automationsView() {
             <div class="au-main">
               <div class="au-name">${esc(a.name)}</div>
               <div class="au-flow">
-                <span class="au-when">${esc(trigLabel(a.trigger))}${a.params?.days ? ` · ${esc(String(a.params.days))}d` : ''}${a.params?.stage ? ` · ${esc(String(a.params.stage).replace('_', ' '))}` : ''}</span>
+                <span class="au-when">${esc(trigLabel(a.trigger))}${a.params?.days ? ` · ${esc(String(a.params.days))}d` : ''}${a.params?.stage ? ` · ${esc(String(a.params.stage).replace('_', ' '))}` : ''}${a.params?.status_id ? ` · ${esc(d.triggers.find((t) => t.key === a.trigger)?.param?.labels?.[a.params.status_id] || 'deleted status')}` : ''}</span>
                 ${a.needs_setup ? '<span class="au-if" title="This rule names no stage, so it cannot run. Open it and choose one.">needs setup</span>' : ''}
                 ${(a.conditions || []).length ? `<span class="au-if">if ${a.conditions.map((c) => `${esc(String(c.key).replace('_', ' '))} ${esc(String(c.value))}`).join(' & ')}</span>` : ''}
                 <span class="au-arrow">→</span>
@@ -191,7 +191,7 @@ function autoForm(a) {
         <div class="ab-step"><div class="ab-badge if">IF</div><div id="ab-conds" style="flex:1"></div></div>
         <div class="ab-step"><div class="ab-badge then">THEN</div><div id="ab-actions" style="flex:1"></div></div>
       </div>
-      <div class="dim" style="font-size:11.5px;margin-top:12px">Tokens: <code>{{first_name}} {{contact_name}} {{shop_name}} {{estimate_number}} {{invoice_number}} {{job_number}} {{job_title}} {{total}} {{due_date}} {{version}} {{days}} {{stage}}</code></div>`,
+      <div class="dim" style="font-size:11.5px;margin-top:12px">Tokens: <code>{{first_name}} {{contact_name}} {{shop_name}} {{estimate_number}} {{invoice_number}} {{job_number}} {{job_title}} {{total}} {{due_date}} {{version}} {{days}} {{stage}} {{status}}</code></div>`,
     footer: `<button class="btn ghost" data-close>Cancel</button><button class="btn" id="a-save">${isNew ? 'Create automation' : 'Save'}</button>`,
     onMount: (root) => {
       const drawTrigger = () => {
@@ -207,10 +207,10 @@ function autoForm(a) {
             <span class="dim" style="font-size:12px">${esc(t.param.label)}</span>
             ${t.param.options
               ? `<select class="input" id="a-param" aria-label="${esc(t.param.label)}" style="max-width:170px">${t.param.options
-                  .map((s) => `<option value="${s}" ${state.params[t.param.key] === s ? 'selected' : ''}>${esc(String(s).replace('_', ' '))}</option>`).join('')}</select>`
+                  .map((s) => `<option value="${esc(s)}" ${String(state.params[t.param.key]) === String(s) ? 'selected' : ''}>${esc(t.param.labels?.[s] || String(s).replace('_', ' '))}</option>`).join('')}</select>`
               : `<input class="input" id="a-param" type="number" min="0" aria-label="${esc(t.param.label)}" style="max-width:90px" value="${esc(state.params[t.param.key] ?? t.param.default)}">`}
           </div>` : ''}
-          ${t?.timed ? '<div class="dim" style="font-size:11px;margin-top:6px">Time-based — checked every 5 minutes. Printavo gates these to its top tier.</div>' : ''}`
+          ${t?.timed ? '<div class="dim" style="font-size:11px;margin-top:6px">Checked every 5 minutes.</div>' : ''}`
         $('#a-trig', root).onchange = (e) => { state.trigger = e.target.value; state.params = {}; drawTrigger() }
         const p = $('#a-param', root)
         if (p) p.oninput = p.onchange = (e) => { state.params[t.param.key] = t.param.options ? e.target.value : Number(e.target.value) }

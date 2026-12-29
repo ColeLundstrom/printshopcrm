@@ -57,6 +57,8 @@ import { doJobView } from './views/do-job.js'
 import { studioView } from './views/studio.js'
 import { runNextView } from './views/run-next.js'
 import { moveInView } from './views/move-in.js'
+import { jobStatusesView } from './views/job-statuses.js'
+import { toOrderView } from './views/to-order.js'
 import { taskTiles } from './shared/tasks.js'
 
 // Task-first IA. The sidebar used to be a map of every feature — 39 destinations under Sales /
@@ -66,11 +68,12 @@ import { taskTiles } from './shared/tasks.js'
 // away under "All tools". The verbs themselves ("Make a mockup") live on Home and behind the
 // top bar's New button — see shared/tasks.js.
 const NAV = [
-  { href: '/', ico: 'today', name: 'Home' },
+  { href: '/', ico: 'home', name: 'Home' },
   { href: '/conversations', ico: 'conversations', name: 'Messages', badge: 'unread' },
   { href: '/contacts', ico: 'customers', name: 'Customers' },
   { href: '/estimates', ico: 'estimates', name: 'Estimates' },
   { href: '/board', ico: 'board', name: 'Jobs', badge: 'active_jobs' },
+  { href: '/calendar', ico: 'today', name: 'Calendar' },
   { href: '/studio', ico: 'studio', name: 'Studio' },
   { href: '/run', ico: 'run', name: 'Run Next' },
   { href: '/invoices', ico: 'invoices', name: 'Invoices', badge: 'open_invoices' },
@@ -91,11 +94,13 @@ const TOOLS = [
   { label: 'Production', section: true },
   { href: '/art', ico: 'art', name: 'Art & proofs', badge: 'art_pending' },
   { href: '/production', ico: 'board', name: 'Department queue' },
-  { href: '/purchasing', ico: 'cart', name: 'Purchasing' },
+  { href: '/to-order', ico: 'cart', name: 'Blanks to order' },
+  { href: '/purchasing', ico: 'cart', name: 'Purchase orders' },
   { href: '/capacity', ico: 'capacity', name: 'Capacity' },
   { href: '/scan', ico: 'scan', name: 'Floor Mode' },
   { href: '/dtf', ico: 'dtf', name: 'DTF Resize' },
   { href: '/gangsheet', ico: 'gangsheet', name: 'Gang Sheet Builder' },
+  { href: '/job-statuses', ico: 'board', name: 'Job statuses' },
   { href: '/costing', ico: 'roi', name: 'Machine & job costs', manage: true },
   { label: 'Money', section: true },
   { href: '/reports', ico: 'roi', name: 'Reports', manage: true },
@@ -172,7 +177,9 @@ route(/^\/costing\/jobs\/(\d+)$/, jobCostingView)
 route(/^\/board$/, boardView)
 route(/^\/tv$/, tvView)
 route(/^\/jobs\/(\d+)\/mockup$/, mockupComposerView)
-route(/^\/calendar$/, calendarView)
+route(/^\/calendar(?:\?.*)?$/, calendarView)
+route(/^\/job-statuses$/, jobStatusesView)
+route(/^\/to-order$/, toOrderView)
 route(/^\/agent-keys$/, agentKeysView)
 route(/^\/slack-assistant$/, slackOperatorView)
 route(/^\/shipping-labels$/, shippingLabelsSetupView)
@@ -228,13 +235,13 @@ let badges = {}
  */
 const TABBAR_PREF = {
   pro: [
-    { href: '/', ico: 'today', name: 'Home' },
+    { href: '/', ico: 'home', name: 'Home' },
     { href: '/estimates', ico: 'estimates', name: 'Estimates' },
     { href: '/board', ico: 'board', name: 'Jobs', badge: 'active_jobs' },
     { href: '/conversations', ico: 'conversations', name: 'Messages', badge: 'unread' },
   ],
   lite: [
-    { href: '/', ico: 'today', name: 'Home' },
+    { href: '/', ico: 'home', name: 'Home' },
     { href: '/orders', ico: 'orders', name: 'Orders' },
     { href: '/estimates', ico: 'estimates', name: 'Estimates' },
     { href: '/invoices', ico: 'invoices', name: 'Invoices', badge: 'open_invoices' },
@@ -331,7 +338,7 @@ async function drawChrome() {
     }
     $('#shop-name').textContent = settings.shop_name
     const roleLabel = $('#shop-role')
-    if (roleLabel) roleLabel.textContent = ({ owner: 'Owner', manager: 'Manager', staff: 'Team member' }[role] || 'Team member') + ' · unlimited seats'
+    if (roleLabel) roleLabel.textContent = ({ owner: 'Owner', manager: 'Manager', staff: 'Team member' }[role] || 'Team member')
     $('#shop-initials').textContent = initials(settings.shop_name)
     badges = b
     drawNav()
