@@ -1757,7 +1757,7 @@ html, body { overflow-x: clip; }
 .setup-workspace label { display: block; margin-block: var(--sp-5) var(--sp-3); }
 .settings-workspace { max-width: 880px; }
 .settings-jumps { display: flex; flex-wrap: wrap; gap: var(--sp-4); padding-bottom: var(--sp-5); border-bottom: 1px solid var(--line); }
-.settings-jumps :is(a, button) { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-sm); padding: var(--sp-4) var(--sp-5); cursor: pointer; min-height: var(--tap); font-size: var(--fs-sm); }
+.settings-jumps :is(a, button) { display: inline-flex; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-sm); padding: var(--sp-4) var(--sp-5); cursor: pointer; min-height: var(--tap); font-size: var(--fs-sm); }
 .settings-jumps :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tdy-ic svg { width: 18px; height: 18px; }
 @media (max-width: 600px) {

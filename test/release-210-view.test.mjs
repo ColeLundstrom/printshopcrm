@@ -47,3 +47,9 @@ test('a job page names one next step, from art to the unpaid invoice', () => {
 test('Home never hides a customer who said yes behind the first-day welcome', () => {
   assert.match(readFileSync(new URL('../public/js/views/today.js', import.meta.url), 'utf8'), /isFirstRun\(lite, counts\) && !d\.actions\.length/)
 })
+test('search finds every everyday screen by the word a shop types for it', async () => {
+  const { matchCommands } = await import('../public/js/views/search.js')
+  for (const [q, title] of [['calendar', 'Go to Calendar'], ['status', 'Go to Job statuses'], ['blanks', 'Go to Blanks to order'], ['purchase', 'Go to Purchase orders'], ['reports', 'Go to Reports'], ['import', 'Bring your data in'], ['studio', 'Go to Studio'], ['stripe', 'Setup & connections'], ['settings', 'Go to Settings']])
+    assert.equal(matchCommands(q)[0].title, title, q)
+  assert.equal(matchCommands('reports', false).some((c) => c.title === 'Go to Reports'), false, 'staff are not sent to a page that refuses them')
+})

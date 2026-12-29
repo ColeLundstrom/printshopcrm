@@ -10,7 +10,7 @@ Task-first. A shop arrives wanting to do one thing ("make a mockup"), so the pro
 - Home opens on "What do you want to do?": big tiles for Make an estimate, Make a mockup, Automatic follow-ups, then smaller ones (public/js/shared/tasks.js). The "Needs you today" queue follows; the numbers come last.
 - The top bar's New button opens the same tiles on every screen.
 - Each tile lands on a guided screen that asks one question at a time (#/do/estimate, #/do/mockup, #/auto-follow-ups), never on a blank form. Power editors stay one click away ("Use the full editor", "Custom rules").
-- The sidebar shows only the everyday screens: Home, Messages, Customers, Estimates, Jobs, Studio, Run Next, Invoices. Every other route sits under "All tools"; Setup and Settings are pinned at the foot. Name things the way a shop talks ("Who owes you", not "Follow-ups"; "Sent mail", not "Outbox").
+- The sidebar shows only the everyday screens: Home, Messages, Customers, Estimates, Jobs, Calendar, Studio, Run Next, Invoices. Nine is the limit. Every other route sits under "All tools"; Setup and Settings are pinned at the foot. Name things the way a shop talks ("Who owes you", not "Follow-ups"; "Sent mail", not "Outbox").
 - Adding a screen: put it under All tools unless a shop uses it every day. Adding a task: add it to TASKS with a guided landing page.
 
 Tables for records; ordered rows for setup. Setup leads with shop details, importing, email and SMS. Optional agent connections follow. Settings retain every existing control with section navigation. Direct links to every route remain valid.
@@ -62,5 +62,10 @@ One column on phones; min-width:0 and minmax(0,1fr) on flexible grids. Tables sc
 Dark ink sidebar in both themes, blue accent (a shop's own brand color still replaces it), green (--ok) only for done, paid and approved. The one signature is the process-ink control strip across the top. Lists use rules, not a card for every row.
 - studio: art, garment and print sheet for one design. Nothing changes without a button, every fix can be undone, nothing is uploaded until it is saved to a job.
 - run-next: read-only. It must agree with the work ticket and the department queue about what may print.
+- calendar: due dates colored by the job's status. Drag to another day on a computer; a phone gets the list. Dragging writes at once and Undo writes back.
+- job-statuses: the shop's own words inside the seven fixed columns. A status never changes what a column means, and never outlives the column it belongs to.
+- to-order: blanks for every job not yet on the press, as one buying list. It records an order the shop placed; it never places one.
+- job page: one "Next" line at the top, in the same words Run Next uses.
+- estimates and invoices on a phone: who and how much first, three short lines a row, no field labels.
 - move-in: files are recognized, previewed, then written by the same importers as before.
 - connections: "Working" only after a real check against the provider in this visit.

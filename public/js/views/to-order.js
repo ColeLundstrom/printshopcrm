@@ -102,7 +102,7 @@ function record(jobs, pieces) {
         btn.disabled = true
         try {
           const r = await api.post('/api/purchasing/to-order', { confirmed: true, supplier: $('#to-supplier', bg).value, reference: $('#to-ref', bg).value, jobs: jobs.map((j) => ({ id: j.id, review_key: j.review_key })) })
-          closeModal(); toast(`Order recorded on ${r.jobs} job${r.jobs === 1 ? '' : 's'}`); toOrderView()
+          closeModal(); approvedOnly = false; toast(`Order recorded on ${r.jobs} job${r.jobs === 1 ? '' : 's'}`); toOrderView()
         } catch (e) { say(e.message); btn.disabled = false }
       }
     },

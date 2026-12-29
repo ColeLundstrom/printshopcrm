@@ -58,7 +58,8 @@ VPS.
 |  |  |
 |---|---|
 | ![Studio](docs/img/studio.png) **Studio** — check and clean the art, then mock it up and gang it | ![Run Next](docs/img/run-next.png) **Run Next** — what can print now, and what the rest is waiting for |
-| ![Dashboard](docs/img/dashboard.png) **Home** — what needs you today | ![Job board](docs/img/job-board.png) **Job board** — drag-to-move production kanban |
+| ![Home](docs/img/dashboard.png) **Home** — what needs you today | ![Job board](docs/img/job-board.png) **Job board** — drag to move, with your own statuses |
+| ![Calendar](docs/img/calendar.png) **Calendar** — what is due when, colored by status | ![Blanks to order](docs/img/blanks-to-order.png) **Blanks to order** — one buying list for every job |
 | ![Profitability](docs/img/profitability.png) **Profitability** — every job, costed | ![Capacity](docs/img/capacity.png) **Capacity** — can you actually hit that date? |
 
 ---
@@ -131,7 +132,10 @@ Read the [core readiness and remaining gaps](docs/CORE-READINESS.md) before eval
 **Production**
 - Studio: drop customer art, get a plain-words print check, remove a flat background, see it at real size on a real S&S or SanMar garment from your own supplier account, pack a roll and export it at true 300 DPI, then save the proof and print file to the job. Runs in the browser; nothing uploads until you save
 - Run Next: the jobs cleared to print, in order, with matching garments together when dates allow, and the one thing every other job is waiting for
-- Drag-to-move job board (pointer-based, works on touch) with rush/late/unpaid/assignee filters
+- Drag-to-move job board with rush/late/unpaid/assignee/status filters. On a phone it shows one column at a time and each card has a menu to move it
+- Your own job statuses: name them, color them, put each one inside a board column. They show on the job, the board and the calendar, and a rule can email or text when a job gets one
+- Calendar of due dates by month, week or list. Drag a job to another day to change its due date, with undo
+- One next step at the top of every job: what it is waiting for and the button that fixes it
 - Shop TV: a full-screen live wallboard for the screen over the presses — pieces on the floor, due today, late, proofs out, every job by stage — repainting as cards move. Revenue appears only for managers
 - Art & prepress: versioned proofs, customer approve/reject with notes, approval advances the job *and* moves the due date
 - Printable work tickets with a hard "NO APPROVED ART — do not print" block when the proof isn't signed off
@@ -155,6 +159,7 @@ Read the [core readiness and remaining gaps](docs/CORE-READINESS.md) before eval
 **Purchasing**
 - Garment catalog with editable baseline costs feeding the ROI estimates
 - S&S Activewear, SanMar and AlphaBroder lookups when you connect an account, catalog fallback when you don't
+- Blanks to order: every job that still needs garments, added up by style, color and size. Copy it or download it as CSV, order from your supplier, then record that one order on all of those jobs at once. It does not place orders
 - Purchase orders grouped by style/color/size, with partial receiving and explicit supplier-confirmation records. The current catalog does not provide verified orderable size/color SKUs: place orders in the supplier portal and record their reference here
 
 **Automation & integration**
@@ -315,8 +320,8 @@ grants no privilege they didn't already have, since the databases are right ther
 ## Tests
 
 ```bash
-npm test           # 90+ unit tests, no network, runs in seconds
-npm run test:e2e   # 70+ end-to-end checks against a throwaway database
+npm test           # 1,600+ checks, no outside network, a few minutes
+npm run test:e2e   # complete workflow checks against a throwaway database
 npm run test:all   # both
 ```
 
@@ -367,7 +372,7 @@ one shop cannot reach another's data.
 
 - **Node.js 22 or newer** — uses the built-in `node:sqlite` module, so there is no native SQLite
   build step and nothing to compile.
-- That's it. Four runtime dependencies: `express`, `multer`, `nodemailer`, `ws`.
+- That's it. Six runtime dependencies: `express`, `fast-xml-parser`, `multer`, `nodemailer`, `qrcode`, `ws`.
 
 Runs on Linux, macOS, and Windows — all three are exercised by CI on every push. Or skip Node
 entirely and use the container image, published for `linux/amd64` and `linux/arm64`:

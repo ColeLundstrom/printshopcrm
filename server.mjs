@@ -2598,7 +2598,7 @@ app.get('/api/today', wrap((req, res) => {
       : j.proof_status === 'draft' ? [`Send the proof to ${j.cn || 'the customer'}`, 'Send it', 'the proof has not been sent']
       : j.proof_status === 'approved' ? [`${j.title} is approved — move it on`, 'Open job', 'it has not moved past art approval']
       : [`${j.title} needs a proof`, 'Add the art', 'there is no proof yet']
-    waitingOn.set(j.id, why)
+    waitingOn.set(j.id, { why, fix })
     add({ kind: 'approval', job: j.id, icon: '🎨', do: fix, priority: 78 + Math.min(15, (waited || 0) * 2),
       title, sub: `${j.job_number}${waited != null ? ` · waiting ${waited < 1 ? 'since today' : `${waited} day${waited === 1 ? '' : 's'}`}` : ''}`, href: `#/jobs/${j.id}` })
   }
@@ -2610,7 +2610,7 @@ app.get('/api/today', wrap((req, res) => {
       const same = actions.findIndex((a) => a.kind === 'approval' && a.job === j.id)
       if (same >= 0) actions.splice(same, 1)
       add({ kind: 'risk', job: j.id, icon: '⚠️', priority: 82 + Math.min(12, s.slip),
-        title: `${j.title} will miss its date`, sub: `${j.job_number} · ready ${sayDate(s.due)} at best, ${s.slip} working day${s.slip === 1 ? '' : 's'} late${waitingOn.has(j.id) ? `, because ${waitingOn.get(j.id)}` : ''}`, href: `#/jobs/${j.id}` })
+        title: `${j.title} will miss its date`, sub: `${j.job_number} · ready ${sayDate(s.due)} at best, ${s.slip} working day${s.slip === 1 ? '' : 's'} late${waitingOn.has(j.id) ? `, because ${waitingOn.get(j.id).why}` : ''}`, do: waitingOn.get(j.id)?.fix, href: `#/jobs/${j.id}` })
     }
   }
   // Due today / tomorrow on the floor — production's top concern.

@@ -44,6 +44,23 @@ const COMMANDS = [
   { icon: '◉', title: 'Go to Customers', kw: 'customers contacts crm', run: () => go('/contacts'), hint: 'g c' },
   { icon: '◎', title: 'Go to Follow-ups', kw: 'followups chase money quotes', run: () => go('/followups'), hint: 'g f' },
   { icon: '⟳', title: 'Go to Automations', kw: 'automations rules workflows', run: () => go('/automations'), hint: 'g u' },
+  // Every other screen, under the words people type for it. "Calendar" and "reports" found nothing.
+  { icon: '▦', title: 'Go to Calendar', kw: 'calendar schedule due dates month week', run: () => go('/calendar') },
+  { icon: '▦', title: 'Go to Job statuses', kw: 'status statuses custom stage column color', run: () => go('/job-statuses') },
+  { icon: '▣', title: 'Go to Blanks to order', kw: 'blanks order garments shirts buy purchasing shopping list', run: () => go('/to-order') },
+  { icon: '▣', title: 'Go to Purchase orders', kw: 'purchase order po receiving receive supplier purchasing', run: () => go('/purchasing') },
+  { icon: '◈', title: 'Go to Studio', kw: 'studio art background remove gang sheet mockup clean', run: () => go('/studio') },
+  { icon: '▦', title: 'Go to Run Next', kw: 'run next print ready press queue', run: () => go('/run') },
+  { icon: '◈', title: 'Go to Art & proofs', kw: 'art proofs approval waiting', run: () => go('/art') },
+  { icon: '▦', title: 'Go to Department queue', kw: 'department queue tasks production', run: () => go('/production') },
+  { icon: '▣', title: 'Go to Reports', kw: 'reports sales tax revenue top customers', run: () => go('/reports'), manage: true },
+  { icon: '▣', title: 'Go to Books & A/R', kw: 'books receivable aging quickbooks statement owed', run: () => go('/books') },
+  { icon: '▣', title: 'Go to Profitability', kw: 'profitability profit margin roi', run: () => go('/roi') },
+  { icon: '▤', title: 'Go to Pricing', kw: 'pricing price matrix sheet rates', run: () => go('/pricing') },
+  { icon: '▤', title: 'Go to Orders', kw: 'orders tracking', run: () => go('/orders') },
+  { icon: '▤', title: 'Go to Merch stores', kw: 'store team merch shop online', run: () => go('/stores') },
+  { icon: '⚙', title: 'Bring your data in', kw: 'import printavo csv migrate move', run: () => go('/move-in'), manage: true },
+  { icon: '⚙', title: 'Setup & connections', kw: 'setup connect email stripe card payments twilio supplier', run: () => go('/setup'), manage: true },
   { icon: '⚙', title: 'Go to Settings', kw: 'settings config shop preferences', run: () => go('/settings'), hint: 'g ,' },
 ]
 
@@ -64,6 +81,11 @@ function fuzzy(query, text) {
   }
   return qi === q.length ? score : -1
 }
+
+/** The six best commands for what was typed. One that says the word beats any scatter of letters. */
+export const matchCommands = (q, manager = true) => COMMANDS.filter((c) => manager || !c.manage)
+  .map((c) => ({ ...c, strong: saysIt(q, c), s: Math.max(fuzzy(q, c.title), fuzzy(q, c.kw) - 1) }))
+  .filter((x) => x.s >= 0).sort((a, b) => b.strong - a.strong || b.s - a.s).slice(0, 6)
 
 /**
  * The palette is offered as the app's front door — ⌘K from anywhere, the header search button, and
@@ -128,8 +150,7 @@ export function openSearch() {
     const q = input.value.trim()
     if (!q) return showDefault()
     // Commands match instantly and locally; entities stream in from the server.
-    const cmds = COMMANDS.map((c) => ({ c, s: Math.max(fuzzy(q, c.title), fuzzy(q, c.kw) - 1) }))
-      .filter((x) => x.s >= 0).sort((a, b) => b.s - a.s).slice(0, 6).map((x) => ({ ...x.c, isCmd: true, strong: saysIt(q, x.c) }))
+    const cmds = matchCommands(q, window.__me?.can_manage !== false).map((c) => ({ ...c, isCmd: true }))
     items = cmds; cursor = 0; draw()
     timer = setTimeout(async () => {
       const mine = ++seq

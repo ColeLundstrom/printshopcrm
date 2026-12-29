@@ -299,7 +299,7 @@ export async function invoiceDetailView(id) {
   if (i.stripe_ready) onceClick($('#reqpay'), 'Sending…', requestPayment)
   else if ($('#reqpay')) $('#reqpay').onclick = () => modal({
     title: 'Card payments are not set up yet',
-    body: `<p style="margin-top:0">Connect Stripe or Authorize.net and customers can pay a deposit or the balance from their link. It takes a few minutes and the money goes straight to you.</p>
+    body: `<p style="margin-top:0">Connect Stripe or Authorize.net and customers can pay a deposit or the balance from their link. The money goes to your own account.</p>
       <p class="dim">You can still send the invoice link now. They see what they owe and how to reach you, and you record the payment when it comes in.</p>`,
     footer: `<button class="btn ghost" id="rp-send">Send the invoice link</button>${manager ? '<a class="btn" href="#/payments">Set up card payments</a>' : ''}`,
     onMount: (bg) => onceClick($('#rp-send', bg), 'Sending…', async () => { await requestPayment(); closeModal() }),
